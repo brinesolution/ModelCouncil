@@ -162,7 +162,7 @@ def test_workers_fit_the_free_memory_and_a_crash_is_tried_again(monkeypatch) -> 
             raise BrokenProcessPool("out of memory")
 
     class Pool:
-        def __init__(self, max_workers):
+        def __init__(self, max_workers, **_):
             started.append(max_workers)
 
         def submit(self, *_):
@@ -178,6 +178,22 @@ def test_workers_fit_the_free_memory_and_a_crash_is_tried_again(monkeypatch) -> 
     )
     assert repeats.finish(result=None) is None
     assert started == [8, 1]
+
+
+def test_extra_processes_do_not_reserve_memory_for_every_processor_thread() -> None:
+    from threadpoolctl import threadpool_info
+
+    evaluation_service.shutdown_workers()
+    try:
+        pool = evaluation_service._executor(1)
+        assert pool.submit(evaluation_service._ready).result(timeout=60)
+        libraries = [
+            item for item in pool.submit(threadpool_info).result(timeout=60)
+            if item["internal_api"] == "openblas"
+        ]
+    finally:
+        evaluation_service.shutdown_workers()
+    assert all(item["num_threads"] == 1 for item in libraries)
 
 
 class Refused(FakeModel):

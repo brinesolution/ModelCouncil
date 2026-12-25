@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Lock
 
 from backend.app.core.config import PROJECT_ROOT, Settings, get_settings, resolve_deepseek_api_key
-from backend.app.core.memory import free_memory_bytes
+from backend.app.core.memory import free_memory_bytes, use_one_maths_thread
 from backend.app.schemas.simulation import (
     FullLiveSimulationRequest,
     ModelSource,
@@ -210,7 +210,9 @@ def _executor(workers: int | None = None) -> ProcessPoolExecutor:
     global _pool
     with _pool_lock:
         if _pool is None:
-            _pool = ProcessPoolExecutor(max_workers=workers or _workers())
+            _pool = ProcessPoolExecutor(
+                max_workers=workers or _workers(), initializer=use_one_maths_thread
+            )
         return _pool
 
 

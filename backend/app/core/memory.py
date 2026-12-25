@@ -7,6 +7,16 @@ import os
 import sys
 
 
+def use_one_maths_thread() -> None:
+    """Run first in every extra process, before it loads numpy.
+
+    The maths library otherwise reserves memory for each processor thread, about
+    1.6 GB per process on a 32-thread laptop, of which almost nothing is used.
+    This module must stay free of numpy for that reason.
+    """
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+
+
 def free_memory_bytes() -> int | None:
     """Memory that new processes can use now, or None when the system does not say."""
     if sys.platform == "win32":
