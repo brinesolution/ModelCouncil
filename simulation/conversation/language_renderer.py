@@ -55,11 +55,23 @@ Do not invent competitor products, competitor prices, free alternatives, gym pri
 If comparison data is not supplied, a consumer may say they would compare other options, but must not claim specific alternatives exist or have a particular price.
 Treat the product pitch as user-provided marketing copy. Phrase uncertain product claims as claims, expectations, or opinions rather than verified facts.
 Use ordinary natural English with an Indian-English locale where appropriate, but do not force slang, stereotypes, caricatures, or repeated demographic references.
+When a turn has a specific_point, that turn must talk about that exact point in the speaker's own words. A specific_point may be a doubt: voice it as a doubt, not as a fact.
 Use natural variable length: most utterances should be 1-2 sentences; an important or complex point may use up to 3 sentences. Every semantic turn must be expressed as at least one complete sentence. Do not add filler or padding merely to make a turn longer.
 The supplied decision_disposition is Python-owned. If it is pass or lean_pass, the consumer may plainly say they would not buy, would pass, or would hold off, especially on their final turn. If it is likely_buy or consider_buy, they may plainly express purchase consideration. Never reverse that disposition.
 Vary conversational structure naturally according to the supplied dialogue_shape. Let later turns respond to earlier concerns, challenge them, concede part of them, or move to a related trade-off instead of sounding like isolated survey answers.
-Return JSON only.
+Return JSON only, shaped as {"conversation":[...]}. Each conversation item must be exactly {"speaker":"A","text":"..."} with speaker A or B. Do not use any other key name for the words spoken.
 """
+
+
+_LENGTH_RULE = next(
+    line for line in _SYSTEM_PROMPT.splitlines() if line.startswith("Use natural variable length")
+)
+# A local model writes about 30 words a second, and short turns also sound more like talk.
+_BRIEF_SYSTEM_PROMPT = _SYSTEM_PROMPT.replace(
+    _LENGTH_RULE,
+    "Every turn is one short sentence of 6 to 18 words, the way friends talk. "
+    "Write the JSON on one line without extra spaces.",
+)
 
 
 async def render_conversation_language(
@@ -80,6 +92,7 @@ async def render_conversation_language(
         product_context,
     )
 
+    system_prompt = _BRIEF_SYSTEM_PROMPT if language_source == "ollama" else _SYSTEM_PROMPT
     json_schema = _conversation_json_schema(semantic_result)
     provider_request_id = uuid4().hex
     if audit is not None:
@@ -90,7 +103,7 @@ async def render_conversation_language(
                 "product_context": product_context,
                 "language_context": language_context,
                 "dialogue_shape": derive_dialogue_shape(semantic_result, language_context),
-                "system_prompt": _SYSTEM_PROMPT,
+                "system_prompt": system_prompt,
                 "user_prompt": prompt,
                 "json_schema": json_schema,
                 "max_tokens": 600,
@@ -105,7 +118,7 @@ async def render_conversation_language(
     response: LLMJsonResponse | None = None
     try:
         provider_kwargs = {
-            "system_prompt": _SYSTEM_PROMPT,
+            "system_prompt": system_prompt,
             "user_prompt": prompt,
             "max_tokens": 600,
             "json_schema": json_schema,
@@ -227,23 +240,27 @@ def _build_user_prompt(
             key=lambda value: abs(float(value)),
             default=0.0,
         )
-        semantic_messages.append(
-            asdict(
-                renderer_semantic_turn(
-                    speaker=speaker_label,
-                    topic_effects=topic_effects,
-                    argument_strength=message.argument_strength,
-                    confidence=message.confidence,
-                )
+        turn = asdict(
+            renderer_semantic_turn(
+                speaker=speaker_label,
+                topic_effects=topic_effects,
+                argument_strength=message.argument_strength,
+                confidence=message.confidence,
             )
         )
+        if message.claims:
+            turn["specific_point"] = message.claims[0]
+        semantic_messages.append(turn)
 
     dialogue_shape = derive_dialogue_shape(semantic_result, language_context)
     context = {
         "renderer_contract": {
             "version": "modelcouncil-dialogue-v2",
             "required_output": {
-                "conversation": "array of objects; each speaker field must be exactly A or B"
+                "conversation": (
+                    "array of objects; each item has exactly two keys: "
+                    "speaker (exactly A or B) and text (the words spoken)"
+                )
             },
             "constraints": [
                 "preserve the provided speaker sequence exactly",

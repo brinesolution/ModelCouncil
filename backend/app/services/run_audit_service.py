@@ -9,6 +9,7 @@ from typing import Any, Mapping
 from simulation.audit.logger import JsonlRunAuditLogger
 from simulation.audit.serializer import serialize_audit_value
 from simulation.audit.summary import write_markdown_summary
+from backend.app.core.config import get_settings
 from backend.app.schemas.simulation import SimulationPreviewRequest
 from backend.app.services.simulation_config_service import (
     estimate_conversation_upper_bound,
@@ -51,13 +52,15 @@ def create_run_audit(
     model_id: str | None = None,
     root: Path | None = None,
 ) -> JsonlRunAuditLogger:
-    logger = JsonlRunAuditLogger(root=root or AUDIT_ROOT)
+    audit_level = get_settings().audit_level
+    logger = JsonlRunAuditLogger(root=root or AUDIT_ROOT, detailed=audit_level == "full")
     request_payload = _payload_dict(request)
     effective_configuration = _effective_configuration(request)
     logger.emit(
         "run.started",
         {
             "run_kind": run_kind,
+            "audit_level": audit_level,
             "request": request_payload,
             "provider_id": provider_id,
             "model_id": model_id,

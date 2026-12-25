@@ -20,6 +20,9 @@ class ConversationContext:
     recent_topics_by_agent: dict[int, tuple[str, ...]] = field(default_factory=dict)
     recent_topics_by_edge: dict[tuple[int, int], tuple[str, ...]] = field(default_factory=dict)
     audit: RunAuditSink | None = None
+    topic_weights: dict[str, float] | None = None
+    # Wording never changes the numbers, so repeated runs leave it out.
+    write_text: bool = True
 
 
 class ConversationRouter:
@@ -44,4 +47,6 @@ class ConversationRouter:
             recent_topics_by_agent=context.recent_topics_by_agent,
             recent_topics_by_edge=context.recent_topics_by_edge,
             audit=context.audit,
+            topic_weights=context.topic_weights,
+            write_text=context.write_text,
         )

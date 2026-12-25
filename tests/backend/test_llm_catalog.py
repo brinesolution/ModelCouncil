@@ -1,13 +1,17 @@
+import json
+
 import httpx
 import pytest
 
 from backend.app.core.config import Settings
-from backend.app.services.llm_catalog import discover_llm_providers
+from backend.app.services.llm_catalog import discover_llm_providers, warm_ollama_model
 
 
 @pytest.mark.asyncio
 async def test_catalog_returns_configured_deepseek_and_populated_ollama():
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/user/balance":
+            return httpx.Response(503)
         assert request.url.path == "/api/tags"
         return httpx.Response(
             200,
@@ -110,3 +114,26 @@ async def test_catalog_marks_ollama_unavailable_when_request_fails():
     assert ollama.reachable is False
     assert ollama.models == ()
     assert "not reachable" in ollama.status_message.lower()
+
+
+@pytest.mark.asyncio
+async def test_a_local_model_is_loaded_with_the_window_a_run_uses():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"done": True})
+
+    settings = Settings(_env_file=None, OLLAMA_BASE_URL="http://ollama.test")
+    await warm_ollama_model("qwen3:8b", settings, transport=httpx.MockTransport(handler))
+    [(path, body)] = asked
+    assert path == "/api/generate"
+    assert body["model"] == "qwen3:8b" and "prompt" not in body
+    assert body["options"]["num_ctx"] == settings.ollama_context
+
+
+@pytest.mark.asyncio
+async def test_loading_an_unknown_model_fails():
+    transport = httpx.MockTransport(lambda _: httpx.Response(404, json={"error": "not found"}))
+    with pytest.raises(httpx.HTTPStatusError):
+        await warm_ollama_model("gone", Settings(_env_file=None), transport=transport)

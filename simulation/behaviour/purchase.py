@@ -131,7 +131,10 @@ def derive_purchase_intent(
         - 2.0 * trust_penalty
         - 1.5 * privacy_penalty
     )
-    probability = 1.0 / (1.0 + math.exp(-z))
+    if resolved.intent_anchor is not None:
+        z = resolved.intent_anchor + resolved.intent_gain * (z - resolved.intent_baseline)
+    z += agent.state.social_lift
+    probability = 1.0 / (1.0 + math.exp(-max(-40.0, min(40.0, z))))
 
     agent.state.overall_opinion = opinion
     agent.state.purchase_intent = clamp01(probability)

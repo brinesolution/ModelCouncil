@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import asyncio
+import time
+from dataclasses import dataclass, replace
 
 import httpx
 
@@ -14,6 +16,7 @@ class LLMModelDescriptor:
     size_bytes: int | None = None
     parameter_size: str | None = None
     quantization: str | None = None
+    recommended: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +28,8 @@ class LLMProviderDescriptor:
     reachable: bool
     status_message: str
     models: tuple[LLMModelDescriptor, ...]
+    # What is left on a paid account, when the service says.
+    credit_usd: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +40,11 @@ class LLMProviderCatalog:
 def _deepseek_descriptor(settings: Settings, api_key: str) -> LLMProviderDescriptor:
     available = bool(settings.deepseek_live_enabled and api_key.strip())
     models = (
-        (LLMModelDescriptor(id=settings.deepseek_model, label=settings.deepseek_model),)
+        (
+            LLMModelDescriptor(
+                id=settings.deepseek_model, label=settings.deepseek_model, recommended=True
+            ),
+        )
         if available
         else ()
     )
@@ -46,12 +55,49 @@ def _deepseek_descriptor(settings: Settings, api_key: str) -> LLMProviderDescrip
         available=available,
         reachable=available,
         status_message=(
-            "Cloud API configured"
+            "Ready"
             if available
-            else "DeepSeek live rendering is disabled or no API key is configured"
+            else "No API key. Add DEEPSEEK_API_KEY to the .env file"
         ),
         models=models,
     )
+
+
+_CREDIT_SECONDS = 30.0
+_CNY_PER_USD = 7.1
+_credit: tuple[float, str, float | None] | None = None
+
+
+async def _deepseek_credit(
+    settings: Settings, api_key: str, *, transport: httpx.AsyncBaseTransport | None
+) -> float | None:
+    """Credit left in dollars, or None when DeepSeek does not say in time."""
+    global _credit
+    now = time.monotonic()
+    if _credit is not None and _credit[1] == api_key and now - _credit[0] < _CREDIT_SECONDS:
+        return _credit[2]
+    try:
+        async with httpx.AsyncClient(timeout=3.0, transport=transport) as client:
+            response = await client.get(
+                f"{settings.deepseek_base_url.rstrip('/').removesuffix('/v1')}/user/balance",
+                headers={"Authorization": f"Bearer {api_key}"},
+            )
+            response.raise_for_status()
+            left = sum(
+                float(item["total_balance"])
+                / (1.0 if item["currency"] == "USD" else _CNY_PER_USD)
+                for item in response.json()["balance_infos"]
+            )
+    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+        return None
+    _credit = (now, api_key, left)
+    return left
+
+
+def _only_embeds(model_id: str, details: dict) -> bool:
+    """Embedding models are listed next to chat models but cannot answer questions."""
+    family = str(details.get("family") or "").lower()
+    return "embed" in model_id.lower() or "bert" in family
 
 
 async def _ollama_descriptor(
@@ -80,11 +126,14 @@ async def _ollama_descriptor(
                 details = item.get("details")
                 if not isinstance(details, dict):
                     details = {}
+                if _only_embeds(model_id, details):
+                    continue
                 size = item.get("size")
                 models.append(
                     LLMModelDescriptor(
                         id=model_id.strip(),
                         label=model_id.strip(),
+                        recommended=model_id.strip() == settings.ollama_evaluation_model,
                         size_bytes=int(size) if isinstance(size, (int, float)) else None,
                         parameter_size=(
                             str(details["parameter_size"])
@@ -106,7 +155,7 @@ async def _ollama_descriptor(
                 kind="local",
                 available=False,
                 reachable=True,
-                status_message="Ollama is running but no downloaded models were detected",
+                status_message="Running, but it has no downloaded models yet",
                 models=(),
             )
         return LLMProviderDescriptor(
@@ -125,9 +174,31 @@ async def _ollama_descriptor(
             kind="local",
             available=False,
             reachable=False,
-            status_message="Ollama local service is not reachable",
+            status_message="Not running, or not reachable",
             models=(),
         )
+
+
+async def warm_ollama_model(
+    model_id: str,
+    settings: Settings,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> None:
+    """Loads a local model into memory. Asking with no prompt loads it and writes nothing."""
+    async with httpx.AsyncClient(
+        timeout=settings.ollama_request_timeout_seconds, transport=transport
+    ) as client:
+        response = await client.post(
+            f"{settings.ollama_base_url.rstrip('/')}/api/generate",
+            json={
+                "model": model_id,
+                "keep_alive": "15m",
+                # The same window as a real run, or Ollama would load the model again.
+                "options": {"num_ctx": settings.ollama_context},
+            },
+        )
+        response.raise_for_status()
 
 
 async def discover_llm_provider(
@@ -160,10 +231,12 @@ async def discover_llm_providers(
         if deepseek_api_key is None
         else deepseek_api_key
     )
-    ollama = await _ollama_descriptor(settings, transport=transport)
-    return LLMProviderCatalog(
-        providers=(
-            _deepseek_descriptor(settings, resolved_key),
-            ollama,
-        )
+    deepseek = _deepseek_descriptor(settings, resolved_key)
+    if not deepseek.available:
+        ollama = await _ollama_descriptor(settings, transport=transport)
+        return LLMProviderCatalog(providers=(deepseek, ollama))
+    credit, ollama = await asyncio.gather(
+        _deepseek_credit(settings, resolved_key, transport=transport),
+        _ollama_descriptor(settings, transport=transport),
     )
+    return LLMProviderCatalog(providers=(replace(deepseek, credit_usd=credit), ollama))

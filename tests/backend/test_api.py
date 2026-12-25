@@ -4,6 +4,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app.services.evaluation_service import Evaluator
+from simulation.evaluation.evaluator import PanelSettings
+
 from backend.app.core.config import Settings, resolve_deepseek_api_key
 from backend.app.main import app
 from backend.app.schemas.simulation import FullLiveSimulationRequest, SimulationPreviewRequest
@@ -32,8 +35,8 @@ def test_project_env_deepseek_key_wins_over_stale_process_key(tmp_path, monkeypa
 @pytest.fixture(autouse=True)
 def disable_live_llm(monkeypatch):
     monkeypatch.setattr(
-        "backend.app.services.simulation_service._deepseek_provider_or_none",
-        lambda: None,
+        "backend.app.services.simulation_service.choose_evaluator",
+        lambda *_: None,
     )
 
 
@@ -378,8 +381,8 @@ def test_large_web_run_budget_rejects_more_than_twenty_rounds() -> None:
 
 def test_run_simulation_with_mock_provider_upgrades_bounded_dialogue(monkeypatch) -> None:
     monkeypatch.setattr(
-        "backend.app.services.simulation_service._deepseek_provider_or_none",
-        lambda: MockLLMProvider(),
+        "backend.app.services.simulation_service.choose_evaluator",
+        lambda *_: Evaluator(MockLLMProvider(), "deepseek", "fake", PanelSettings()),
     )
     response = client.post(
         "/api/v1/simulations/run",
@@ -429,8 +432,8 @@ class ApiTelemetryProvider:
 
 def test_run_simulation_serializes_live_dialogue_telemetry(monkeypatch) -> None:
     monkeypatch.setattr(
-        "backend.app.services.simulation_service._deepseek_provider_or_none",
-        lambda: ApiTelemetryProvider(),
+        "backend.app.services.simulation_service.choose_evaluator",
+        lambda *_: Evaluator(ApiTelemetryProvider(), "deepseek", "fake", PanelSettings()),
     )
     response = client.post(
         "/api/v1/simulations/run",

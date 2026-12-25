@@ -1,4 +1,6 @@
-from dataclasses import dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass, field, fields
+from operator import attrgetter
 
 from simulation.domain.consumer_context import ConsumerContext
 
@@ -75,6 +77,14 @@ class AgentState:
     knowledge: float = 0.0
     purchase_intent: float = 0.0
     product_salience: float = 0.0
+    # Launch state. Without a market model everybody already knows the product.
+    aware: bool = True
+    adopted: bool = False
+    adopted_round: int | None = None
+    satisfaction: float | None = None
+    # Only monthly products can be cancelled.
+    cancelled: bool = False
+    social_lift: float = 0.0
 
     def normalize(self) -> None:
         self.overall_opinion = clamp_opinion(self.overall_opinion)
@@ -95,3 +105,26 @@ class ConsumerAgent:
     context: ConsumerContext = field(default_factory=ConsumerContext)
     primary_language: str = "English"
     locale: str = "Indian English"
+
+
+# Building from the field values is several times faster than copy.copy.
+_AGENT_VALUES = attrgetter(*(item.name for item in fields(ConsumerAgent)))
+_STATE_VALUES = attrgetter(*(item.name for item in fields(AgentState)))
+_BELIEF_VALUES = attrgetter(*(item.name for item in fields(ProductBeliefs)))
+
+
+def copy_agent(agent: ConsumerAgent) -> ConsumerAgent:
+    """Copy one consumer for a new round.
+
+    Only ``state`` changes while a simulation runs. Traits and context are shared
+    between copies, which avoids walking the whole object graph every round.
+    """
+    duplicate = ConsumerAgent(*_AGENT_VALUES(agent))
+    state = AgentState(*_STATE_VALUES(agent.state))
+    state.beliefs = ProductBeliefs(*_BELIEF_VALUES(state.beliefs))
+    duplicate.state = state
+    return duplicate
+
+
+def copy_agents(agents: Iterable[ConsumerAgent]) -> list[ConsumerAgent]:
+    return [copy_agent(agent) for agent in agents]

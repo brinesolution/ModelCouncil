@@ -15,6 +15,9 @@ class ProductKnowledge:
     currency: str = "INR"
     billing_cadence: BillingCadence = BillingCadence.auto
     features: tuple[str, ...] = field(default_factory=tuple)
+    # What people use for this today, when the seller names it.
+    rival_name: str | None = None
+    rival_price: float | None = None
 
     @property
     def resolved_billing_cadence(self) -> BillingCadence:

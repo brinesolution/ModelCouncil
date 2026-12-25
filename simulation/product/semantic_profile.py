@@ -401,8 +401,8 @@ def _category_family(category: str, text: str) -> str:
 
 
 def _clip01(value: float) -> float:
-    return float(np.clip(value, 0.0, 1.0))
+    return max(0.0, min(1.0, float(value)))
 
 
 def _clip_opinion(value: float) -> float:
-    return float(np.clip(value, -1.0, 1.0))
+    return max(-1.0, min(1.0, float(value)))

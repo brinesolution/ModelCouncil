@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 import hashlib
 
@@ -31,6 +32,8 @@ def generate_background_conversation(
     recent_topics_by_agent: dict[int, tuple[str, ...]] | None = None,
     recent_topics_by_edge: dict[tuple[int, int], tuple[str, ...]] | None = None,
     audit: RunAuditSink | None = None,
+    topic_weights: Mapping[str, float] | None = None,
+    write_text: bool = True,
 ) -> ConversationResult:
     """Generate deterministic semantic interaction without an LLM call.
 
@@ -87,6 +90,7 @@ def generate_background_conversation(
             reply_to_stance=previous_stance,
             audit=audit,
             pair=pair,
+            topic_weights=topic_weights,
         )
         semantic_messages.append(message)
         local_topics.extend(message.topic_effects)
@@ -97,6 +101,9 @@ def generate_background_conversation(
         transcript=[],
         language_source="background",
     )
+
+    if not write_text:
+        return semantic_result
 
     resolved_price_contexts = price_contexts or {}
     language_context = ConversationLanguageContext.from_agents(
@@ -204,6 +211,7 @@ def _semantic_message(
     reply_to_stance: float | None,
     audit: RunAuditSink | None,
     pair: ConversationPair,
+    topic_weights: Mapping[str, float] | None = None,
 ) -> SemanticMessage:
     topic, stance = select_conversation_topic(
         speaker,
@@ -215,6 +223,7 @@ def _semantic_message(
         audit=audit,
         round_index=pair.round_index,
         conversation_id=pair.conversation_id,
+        topic_weights=topic_weights,
     )
 
     trust = edge_trust(edge, listener.agent_id)

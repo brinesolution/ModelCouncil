@@ -40,12 +40,12 @@ if (-not $SkipChecks) {
         Write-Warning "Root .env is missing. The current deterministic simulation can still run, but DeepSeek-backed dialogue will not work until .env is configured."
     }
 
-    $ExpectedFrontendApiBase = "NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000/api/v1"
+    $ExpectedFrontendApiBase = "NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8011/api/v1"
     $FrontendEnvNeedsRepair = -not (Test-Path $FrontendEnv)
 
     if (-not $FrontendEnvNeedsRepair) {
         $FrontendEnvContents = Get-Content $FrontendEnv -Raw
-        $FrontendEnvNeedsRepair = $FrontendEnvContents -notmatch "NEXT_PUBLIC_API_BASE_URL=http://127\.0\.0\.1:8000/api/v1"
+        $FrontendEnvNeedsRepair = $FrontendEnvContents -notmatch "NEXT_PUBLIC_API_BASE_URL=http://127\.0\.0\.1:8011/api/v1"
     }
 
     if ($FrontendEnvNeedsRepair) {
@@ -62,8 +62,8 @@ if (-not $SkipChecks) {
 
 $BackendCommand = @"
 Set-Location '$ProjectRoot'
-Write-Host 'ModelCouncil Backend — FastAPI :8000' -ForegroundColor Cyan
-& '$BackendPython' -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+Write-Host 'ModelCouncil Backend — FastAPI :8011' -ForegroundColor Cyan
+& '$BackendPython' -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8011
 "@
 
 $FrontendCommand = @"
@@ -98,7 +98,7 @@ Write-Host ""
 Write-Host "Development services launched." -ForegroundColor Green
 Write-Host "Frontend:     http://localhost:3000"
 Write-Host "Simulation:   http://localhost:3000/simulate"
-Write-Host "Backend:      http://127.0.0.1:8000"
-Write-Host "FastAPI docs: http://127.0.0.1:8000/docs"
+Write-Host "Backend:      http://127.0.0.1:8011"
+Write-Host "FastAPI docs: http://127.0.0.1:8011/docs"
 Write-Host ""
 Write-Host "Close the two spawned PowerShell windows or press Ctrl+C in each to stop the servers."
