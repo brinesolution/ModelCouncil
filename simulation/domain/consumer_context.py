@@ -164,6 +164,16 @@ class SocialMembershipContext:
 
 
 @dataclass(slots=True)
+class HouseholdContext:
+    """Concrete life facts. ``None`` means the population was not calibrated."""
+
+    activity: str | None = None
+    monthly_income_inr: float | None = None
+    spend_per_person_inr: float | None = None
+    youngest_child_age: int | None = None
+
+
+@dataclass(slots=True)
 class SocialContext:
     peer_influence: float = 0.5
     family_influence: float = 0.5
@@ -195,6 +205,7 @@ class ConsumerContext:
     social: SocialContext = field(default_factory=SocialContext)
     memberships: SocialMembershipContext = field(default_factory=SocialMembershipContext)
     archetype_key: str = "unspecified"
+    household: HouseholdContext = field(default_factory=HouseholdContext)
 
     def normalized(self) -> "ConsumerContext":
         return ConsumerContext(
@@ -208,4 +219,5 @@ class ConsumerContext:
             social=self.social.normalized(),
             memberships=self.memberships.normalized(),
             archetype_key=self.archetype_key,
+            household=replace(self.household),
         )

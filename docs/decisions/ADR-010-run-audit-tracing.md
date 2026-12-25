@@ -3,6 +3,8 @@
 **Status:** Accepted / implemented locally  
 **Date:** 2026-08-18
 
+> Since [ADR-016](ADR-016-model-judged-products-and-launch-market.md) the default level is `summary`, which records the run and each round. The per-person and per-message events below are written when `MODEL_COUNCIL_AUDIT_LEVEL=full`.
+
 ## Context
 
 ModelCouncil simulations are intentionally deterministic at the numerical layer, but a complete run crosses several independently testable boundaries: Excel-backed trait loading, population sampling/correlations, deterministic product semantics, consumer-product fit, KNN formation, conversation scheduling, semantic dialogue, bounded-confidence aggregation, state commits, purchase intent, selective or Full Live language rendering, and provider HTTP I/O.

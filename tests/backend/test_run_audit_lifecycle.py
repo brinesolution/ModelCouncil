@@ -3,6 +3,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app.core.config import get_settings
 from backend.app.main import app
 from backend.app.services import full_live_service, run_audit_service
 from backend.app.services.full_live_jobs import FullLiveJobManager, FullLiveJobStatus
@@ -18,9 +19,15 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def disable_normal_live_provider(monkeypatch):
     monkeypatch.setattr(
-        "backend.app.services.simulation_service._deepseek_provider_or_none",
-        lambda: None,
+        "backend.app.services.simulation_service.choose_evaluator",
+        lambda *_: None,
     )
+
+
+@pytest.fixture
+def full_audit(monkeypatch):
+    settings = get_settings().model_copy(update={"audit_level": "full"})
+    monkeypatch.setattr(run_audit_service, "get_settings", lambda: settings)
 
 
 def _payload(
@@ -52,7 +59,9 @@ def _events(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def test_normal_run_creates_jsonl_and_markdown_terminal_trace(tmp_path, monkeypatch):
+def test_normal_run_creates_jsonl_and_markdown_terminal_trace(
+    tmp_path, monkeypatch, full_audit
+):
     monkeypatch.setattr(run_audit_service, "AUDIT_ROOT", tmp_path)
 
     response = client.post("/api/v1/simulations/run", json=_payload())
@@ -90,6 +99,33 @@ def test_normal_run_creates_jsonl_and_markdown_terminal_trace(tmp_path, monkeypa
     assert "# ModelCouncil Run Audit" in summary
     assert "completed" in summary
     assert jsonl_files[0].name in summary
+
+
+def test_default_audit_level_keeps_run_events_and_skips_per_person_events(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_audit_service, "AUDIT_ROOT", tmp_path)
+
+    response = client.post("/api/v1/simulations/run", json=_payload(rounds=3))
+
+    assert response.status_code == 200
+    path = next(tmp_path.glob("*.jsonl"))
+    names = {event["event"] for event in _events(path)}
+    assert {
+        "run.started",
+        "product.semantic_profile",
+        "network.built",
+        "round.completed",
+        "run.completed",
+    } <= names
+    assert not names & {
+        "population.agent_generated",
+        "population.agent_social_memberships",
+        "network.edge",
+        "network.agent_vector",
+        "state.committed",
+        "evidence.created",
+        "conversation.semantic_completed",
+    }
+    assert path.stat().st_size < 200_000
 
 
 def test_advanced_run_audit_records_exact_effective_configuration(tmp_path, monkeypatch):

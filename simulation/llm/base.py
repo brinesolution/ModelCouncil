@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+import httpx
 
 from simulation.audit.logger import RunAuditSink
 
@@ -39,9 +42,49 @@ class LLMProvider(Protocol):
         user_prompt: str,
         max_tokens: int = 700,
         json_schema: dict[str, Any] | None = None,
+        temperature: float | None = None,
         audit: RunAuditSink | None = None,
         audit_context: ProviderAuditContext | None = None,
     ) -> LLMJsonResponse: ...
+
+
+class LoopBoundHttpClient:
+    """One pooled HTTP client per event loop, so calls in a run share connections."""
+
+    def __init__(
+        self,
+        *,
+        timeout_seconds: float,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._timeout_seconds = timeout_seconds
+        self._transport = transport
+        self._client: httpx.AsyncClient | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def client(self) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        if self._client is None or self._client.is_closed or self._loop is not loop:
+            self._client = httpx.AsyncClient(
+                timeout=self._timeout_seconds,
+                transport=self._transport,
+                limits=httpx.Limits(max_connections=100, max_keepalive_connections=64),
+            )
+            self._loop = loop
+        return self._client
+
+    async def aclose(self) -> None:
+        client, loop = self._client, self._loop
+        self._client = None
+        self._loop = None
+        if client is not None and loop is asyncio.get_running_loop():
+            await client.aclose()
+
+
+async def close_provider(provider: object | None) -> None:
+    close = getattr(provider, "aclose", None)
+    if close is not None:
+        await close()
 
 
 def emit_provider_event(

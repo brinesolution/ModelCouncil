@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import math
 from collections import defaultdict
-from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field, replace
+from typing import Any
 
 import networkx as nx
 
@@ -19,7 +21,9 @@ from simulation.conversation.ledger import (
 )
 from simulation.conversation.router import ConversationContext, ConversationRouter
 from simulation.conversation.scheduler import schedule_conversations
-from simulation.domain.agent import ConsumerAgent, clamp01
+from simulation.domain.agent import ConsumerAgent, ProductBeliefs, clamp01, copy_agents
+from simulation.evaluation.models import ConsumerVerdict, ProductEvaluation
+from simulation.market.dynamics import LaunchMarket, MarketConfig, MarketSummary
 from simulation.network.knn_graph import build_knn_graph
 from simulation.network.social_topology import edge_trust, update_relationship_after_conversation
 from simulation.opinion.aggregator import TopicEvidence, aggregate_round_evidence
@@ -35,7 +39,17 @@ from simulation.product.semantic_profile import (
     ProductSemanticProfile,
     build_product_semantic_profile,
 )
-from simulation.audit.logger import RunAuditSink
+from simulation.audit.logger import RunAuditSink, detail_sink
+
+
+# How strongly later changes in belief move a panel-based chance of buying. The
+# rule-based formula alone barely reacts to conversation. This is an assumption.
+PANEL_INTENT_GAIN = 2.5
+
+
+def logit(probability: float) -> float:
+    bounded = min(0.97, max(0.002, probability))
+    return math.log(bounded / (1.0 - bounded))
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +63,8 @@ class SimulationConfig:
     cooldown_rounds: int = 2
     simulated_minutes_per_round: int = 5
     checkpoint_limit: int = 80
+    # Repeated runs only need the outcome, not the wording or the network report.
+    outcome_only: bool = False
 
     def __post_init__(self) -> None:
         if self.rounds < 1:
@@ -74,6 +90,8 @@ class TimelinePoint:
     neutral_share: float
     negative_share: float
     conversation_count: int
+    aware_share: float = 1.0
+    buyer_share: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +100,8 @@ class ReplayAgentState:
     overall_opinion: float
     purchase_intent: float
     confidence: float
+    aware: bool = True
+    adopted: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +121,12 @@ class SimulationResult:
     network_metrics: NetworkDistributionMetrics | None = None
     conversations: list[ConversationLedgerEntry] = field(default_factory=list)
     checkpoints: list[RoundCheckpoint] = field(default_factory=list)
+    evaluation: ProductEvaluation | None = None
+    market: MarketSummary | None = None
+    uncertainty: Any = None
+    what_if: Any = None
+    # Everybody's chance of buying before the launch moved it.
+    initial_intents: dict[int, float] = field(default_factory=dict)
 
     @property
     def conversation_count(self) -> int:
@@ -123,11 +149,21 @@ class SimulationEngine:
         config: SimulationConfig,
         *,
         audit: RunAuditSink | None = None,
+        evaluation: ProductEvaluation | None = None,
+        market: MarketConfig | None = None,
+        on_round: Callable[[int], None] | None = None,
     ) -> SimulationResult:
+        """Run the rounds.
+
+        ``evaluation`` supplies model-based first reactions. ``market`` turns the
+        rounds into a launch window. Leaving both out keeps the rule-based engine.
+        ``on_round`` is told how many rounds are done, and may raise to stop the run.
+        """
         if len(population) < 2:
             raise ValueError("simulation requires at least two consumers")
 
-        agents = deepcopy(population)
+        agents = copy_agents(population)
+        detail = detail_sink(audit)
         if audit is not None:
             audit.emit(
                 "simulation.dynamics_configuration",
@@ -142,14 +178,26 @@ class SimulationEngine:
                     "disagreement_information_weight": self.influence_dynamics.disagreement_information_weight,
                 },
             )
-        product_profile = build_product_semantic_profile(product, audit=audit)
+        reading = evaluation.reading if evaluation is not None else None
+        verdicts = evaluation.verdicts if evaluation is not None else {}
+        product_profile = (
+            reading.profile
+            if reading is not None
+            else build_product_semantic_profile(product, audit=audit)
+        )
         product_fits = {
             agent.agent_id: consumer_product_fit(
                 agent,
                 product,
                 product_profile,
                 seed=config.seed,
-                audit=audit,
+                audit=detail,
+                need_override=(
+                    verdicts[agent.agent_id].need if agent.agent_id in verdicts else None
+                ),
+                reference_price_inr=(
+                    reading.typical_price_inr if reading is not None else None
+                ),
             )
             for agent in agents
         }
@@ -159,8 +207,10 @@ class SimulationEngine:
             product_profile,
             product_fits,
             config.seed,
-            audit=audit,
+            audit=detail,
+            verdicts=verdicts,
         )
+        initial_intents = {agent.agent_id: agent.state.purchase_intent for agent in agents}
         initial_opinions = {
             agent.agent_id: agent.state.overall_opinion
             for agent in agents
@@ -172,12 +222,31 @@ class SimulationEngine:
             seed=config.seed,
             audit=audit,
         )
-        initial_network_metrics = compute_network_distribution_metrics(graph)
+        initial_network_metrics = (
+            compute_network_distribution_metrics(graph)
+            if audit is not None
+            else None
+        )
         if audit is not None:
             audit.emit(
                 "network.distribution",
                 {"stage": "initial", "metrics": asdict(initial_network_metrics)},
             )
+
+        launch = (
+            LaunchMarket(
+                config=market,
+                rounds=config.rounds,
+                seed=config.seed,
+                profile=product_profile,
+                claims=reading.claims if reading is not None else (),
+                verdicts=verdicts,
+            )
+            if market is not None
+            else None
+        )
+        if launch is not None:
+            launch.launch(agents)
 
         timeline = [self._timeline_point(0, agents, 0)]
         conversation_ledger: list[ConversationLedgerEntry] = []
@@ -194,7 +263,11 @@ class SimulationEngine:
         }
 
         for round_index in range(1, config.rounds + 1):
-            snapshot = deepcopy(agents)
+            if on_round is not None:
+                on_round(round_index - 1)
+            if launch is not None:
+                launch.advertise(agents, round_index)
+            snapshot = copy_agents(agents)
             if audit is not None:
                 audit.emit(
                     "round.started",
@@ -214,7 +287,8 @@ class SimulationEngine:
                 seed=config.seed,
                 initiator_rate=config.initiator_rate,
                 dynamics=self.influence_dynamics,
-                audit=audit,
+                audit=detail,
+                only_aware_start=launch is not None,
             )
 
             evidence_by_listener: dict[int, list[TopicEvidence]] = defaultdict(list)
@@ -226,12 +300,16 @@ class SimulationEngine:
                 price_contexts=price_contexts,
                 recent_topics_by_agent=dict(recent_topics_by_agent),
                 recent_topics_by_edge=dict(recent_topics_by_edge),
-                audit=audit,
+                audit=detail,
+                topic_weights=launch.topic_weights if launch is not None else None,
+                write_text=not config.outcome_only,
             )
             round_topic_records: list[tuple[int, int, str]] = []
 
             for pair in pairs:
                 result = self.conversation_router.generate(pair, context)
+                if launch is not None:
+                    result = launch.attach_claims(pair, result, context.snapshot)
                 edge = graph.edges[pair.agent_a_id, pair.agent_b_id]
                 conversation_ledger.append(
                     ConversationLedgerEntry(
@@ -276,8 +354,8 @@ class SimulationEngine:
                             novelty=discussion_turn_novelty(turn_index),
                         )
                         evidence_by_listener[message.listener_id].append(topic_evidence)
-                        if audit is not None:
-                            audit.emit(
+                        if detail is not None:
+                            detail.emit(
                                 "evidence.created",
                                 {
                                     "speaker_id": message.speaker_id,
@@ -296,6 +374,11 @@ class SimulationEngine:
                     context.snapshot,
                 )
 
+            if launch is not None:
+                for agent_id, items in launch.review_evidence(snapshot, round_index).items():
+                    evidence_by_listener[agent_id].extend(items)
+                launch.update_social_proof(snapshot, graph)
+
             self._commit_topic_history(
                 recent_topics_by_agent,
                 recent_topics_by_edge,
@@ -308,15 +391,17 @@ class SimulationEngine:
                 round_index=round_index,
                 seed=config.seed,
                 dynamics=self.influence_dynamics,
-                audit=audit,
+                audit=detail,
             )
             agents = self._commit_deltas(
                 snapshot,
                 deltas,
                 product_fits,
                 round_index=round_index,
-                audit=audit,
+                audit=detail,
             )
+            if launch is not None:
+                launch.spread_and_sell(agents, pairs, round_index)
             round_point = self._timeline_point(round_index, agents, len(pairs))
             timeline.append(round_point)
             checkpoints.append(
@@ -339,7 +424,11 @@ class SimulationEngine:
                     round_index=round_index,
                 )
 
-        final_network_metrics = compute_network_distribution_metrics(graph)
+        final_network_metrics = (
+            initial_network_metrics
+            if config.outcome_only
+            else compute_network_distribution_metrics(graph)
+        )
         if audit is not None:
             audit.emit(
                 "network.distribution",
@@ -374,6 +463,9 @@ class SimulationEngine:
             network_metrics=final_network_metrics,
             conversations=conversation_ledger,
             checkpoints=checkpoints,
+            evaluation=evaluation,
+            market=launch.summary(agents) if launch is not None else None,
+            initial_intents=initial_intents,
         )
 
     @staticmethod
@@ -385,15 +477,21 @@ class SimulationEngine:
         seed: int,
         *,
         audit: RunAuditSink | None = None,
+        verdicts: dict[int, ConsumerVerdict] | None = None,
     ) -> None:
         for agent in agents:
-            agent.state.beliefs = evaluate_baseline(
-                agent,
-                product,
-                seed,
-                profile=product_profile,
-                fit=product_fits[agent.agent_id],
-                audit=audit,
+            verdict = (verdicts or {}).get(agent.agent_id)
+            agent.state.beliefs = (
+                ProductBeliefs(**verdict.beliefs)
+                if verdict is not None
+                else evaluate_baseline(
+                    agent,
+                    product,
+                    seed,
+                    profile=product_profile,
+                    fit=product_fits[agent.agent_id],
+                    audit=audit,
+                )
             )
             agent.state.knowledge = clamp01(0.12 + 0.10 * agent.traits.logicality)
             agent.state.product_salience = max(agent.state.product_salience, 0.60)
@@ -404,6 +502,20 @@ class SimulationEngine:
                 round_index=0,
                 phase="baseline",
             )
+            if verdict is not None:
+                product_fits[agent.agent_id] = replace(
+                    product_fits[agent.agent_id],
+                    intent_anchor=logit(verdict.buy_probability),
+                    intent_baseline=logit(agent.state.purchase_intent),
+                    intent_gain=PANEL_INTENT_GAIN,
+                )
+                derive_purchase_intent(
+                    agent,
+                    fit=product_fits[agent.agent_id],
+                    audit=audit,
+                    round_index=0,
+                    phase="panel_baseline",
+                )
             agent.state.normalize()
             if audit is not None:
                 audit.emit(
@@ -472,11 +584,10 @@ class SimulationEngine:
         round_index: int,
         audit: RunAuditSink | None = None,
     ) -> list[ConsumerAgent]:
-        committed = deepcopy(snapshot)
+        committed = copy_agents(snapshot)
         before_by_id = _by_id(snapshot)
         for agent in committed:
             delta = deltas[agent.agent_id]
-            before_state = deepcopy(before_by_id[agent.agent_id].state)
             agent.state.beliefs.apply(delta.belief_updates)
             agent.state.confidence = clamp01(agent.state.confidence + delta.confidence_delta)
             agent.state.knowledge = clamp01(agent.state.knowledge + delta.knowledge_delta)
@@ -496,7 +607,7 @@ class SimulationEngine:
                     "state.committed",
                     {
                         "agent_id": agent.agent_id,
-                        "before": before_state,
+                        "before": before_by_id[agent.agent_id].state,
                         "after": agent.state,
                     },
                     round_index=round_index,
@@ -547,6 +658,8 @@ class SimulationEngine:
                     overall_opinion=by_id[agent_id].state.overall_opinion,
                     purchase_intent=by_id[agent_id].state.purchase_intent,
                     confidence=by_id[agent_id].state.confidence,
+                    aware=by_id[agent_id].state.aware,
+                    adopted=by_id[agent_id].state.adopted,
                 )
                 for agent_id in replay_ids
             ),
@@ -573,6 +686,8 @@ class SimulationEngine:
             neutral_share=neutral,
             negative_share=negative,
             conversation_count=conversation_count,
+            aware_share=sum(agent.state.aware for agent in agents) / size,
+            buyer_share=sum(agent.state.adopted for agent in agents) / size,
         )
 
 

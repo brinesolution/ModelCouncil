@@ -51,6 +51,7 @@ async def render_conversation_ledger(
     max_live_requests: int = 10,
     cache_prime_requests: int = 2,
     pricing: DialoguePricing = DialoguePricing(),
+    language_source: str = "deepseek",
     audit: RunAuditSink | None = None,
 ) -> tuple[list[ConversationLedgerEntry], DialogueRenderStats]:
     if concurrency < 1:
@@ -93,7 +94,7 @@ async def render_conversation_ledger(
                 semantic_result=entry.result,
                 language_context=entry.language_context,
                 provider=provider,
-                language_source="deepseek",
+                language_source=language_source,
                 product_context=product_context,
                 audit=audit,
             )
@@ -133,6 +134,7 @@ async def render_conversation_ledger(
         provider_available=True,
         responses=responses,
         pricing=pricing,
+        language_source=language_source,
     )
 
 
@@ -143,13 +145,14 @@ def _build_stats(
     provider_available: bool,
     responses: list[LLMJsonResponse],
     pricing: DialoguePricing,
+    language_source: str = "deepseek",
 ) -> DialogueRenderStats:
     successful = sum(
-        entry.llm_selected and entry.result.language_source == "deepseek"
+        entry.llm_selected and entry.result.language_source == language_source
         for entry in rendered
     )
     fallbacks = sum(
-        entry.llm_selected and entry.result.language_source != "deepseek"
+        entry.llm_selected and entry.result.language_source != language_source
         for entry in rendered
     )
 

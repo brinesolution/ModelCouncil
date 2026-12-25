@@ -41,6 +41,7 @@ class FullLiveJobRecord:
     estimated_upper_bound_conversations: int
     llm_provider: str
     llm_model: str
+    population_size: int = 0
     status: FullLiveJobStatus = FullLiveJobStatus.queued
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
@@ -83,6 +84,7 @@ class FullLiveJobManager:
         estimated_upper_bound_conversations: int,
         llm_provider: str,
         llm_model: str,
+        population_size: int = 0,
         audit_jsonl_path: str | None = None,
         audit_summary_path: str | None = None,
         audit: RunAuditSink | None = None,
@@ -96,6 +98,7 @@ class FullLiveJobManager:
             estimated_upper_bound_conversations=estimated_upper_bound_conversations,
             llm_provider=llm_provider,
             llm_model=llm_model,
+            population_size=population_size,
             audit_jsonl_path=audit_jsonl_path,
             audit_summary_path=audit_summary_path,
         )
@@ -216,12 +219,12 @@ class FullLiveJobManager:
             job.updated_at = datetime.now(timezone.utc)
             return job
 
-    async def fail(self, job_id: str, error: Exception) -> FullLiveJobRecord:
-        del error  # Never persist provider/internal exception text in browser-visible state.
+    async def fail(self, job_id: str, reason: str | None = None) -> FullLiveJobRecord:
+        """``reason`` is shown to the person, so it must never hold raw error text."""
         async with self._lock:
             job = self._require(job_id)
             job.status = FullLiveJobStatus.failed
-            job.error_message = "Full Live job failed during backend processing."
+            job.error_message = reason or "Full Live job failed during backend processing."
             job.updated_at = datetime.now(timezone.utc)
             return job
 

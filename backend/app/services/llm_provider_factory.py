@@ -98,7 +98,7 @@ async def resolve_llm_provider(
             base_url=settings.ollama_base_url,
             model=model_id,
             timeout_seconds=settings.ollama_request_timeout_seconds,
-            context_window=settings.ollama_num_ctx,
+            context_window=settings.ollama_context,
             transport=transport,
         )
         return ResolvedLLMProvider(

@@ -6,6 +6,7 @@ export interface LlmModelDescriptor {
   size_bytes: number | null;
   parameter_size: string | null;
   quantization: string | null;
+  recommended: boolean;
 }
 
 export interface LlmProviderDescriptor {
@@ -16,13 +17,10 @@ export interface LlmProviderDescriptor {
   reachable: boolean;
   status_message: string;
   models: LlmModelDescriptor[];
+  /** What is left on a paid account, when the service says. */
+  credit_usd: number | null;
 }
 
 export interface LlmProviderCatalog {
   providers: LlmProviderDescriptor[];
-}
-
-export interface LlmSelection {
-  provider: LlmProviderDescriptor;
-  model: LlmModelDescriptor;
 }

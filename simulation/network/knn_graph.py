@@ -9,12 +9,10 @@ import networkx as nx
 import numpy as np
 from sklearn.neighbors import NearestNeighbors
 
-from simulation.audit.logger import RunAuditSink
+from simulation.audit.logger import RunAuditSink, detail_sink
 from simulation.domain.agent import ConsumerAgent
+from simulation.network.affinity_index import SocialAffinityIndex
 from simulation.network.social_topology import (
-    community_affinity,
-    community_overlap,
-    explicit_social_layers,
     social_feature_vector,
     target_social_degree,
 )
@@ -103,6 +101,30 @@ def _similarity_from_distance(distance: float, sigma: float) -> float:
     return _clip01(float(np.exp(-((float(distance) ** 2) / (2.0 * sigma * sigma)))))
 
 
+def _similarities_from_distances(distances: np.ndarray, sigma: float) -> np.ndarray:
+    if sigma <= 1e-12:
+        return np.ones(len(distances), dtype=float)
+    values = np.asarray(distances, dtype=float)
+    return np.clip(np.exp(-((values * values) / (2.0 * sigma * sigma))), 0.0, 1.0)
+
+
+def _crossing_candidates(
+    index: SocialAffinityIndex,
+    row_by_id: Mapping[int, int],
+    source_row: int,
+    candidate_ids: list[int],
+) -> list[int]:
+    if not candidate_ids:
+        return []
+    rows = np.asarray([row_by_id[candidate_id] for candidate_id in candidate_ids], dtype=int)
+    crosses = index.crosses_community(source_row, rows)
+    return [
+        candidate_id
+        for candidate_id, keep in zip(candidate_ids, crosses.tolist(), strict=True)
+        if keep
+    ]
+
+
 def _directional_trust(
     *,
     left: ConsumerAgent,
@@ -151,13 +173,12 @@ def _ordered_layers(values: set[str]) -> tuple[str, ...]:
 
 
 def _edge_layer_metadata(
-    left: ConsumerAgent,
-    right: ConsumerAgent,
+    explicit_layers: tuple[str, ...],
     *,
     formation_sources: tuple[str, ...],
     weak_tie: bool,
 ) -> tuple[tuple[str, ...], dict[str, float], str, float]:
-    layers = set(explicit_social_layers(left, right))
+    layers = set(explicit_layers)
     for source in formation_sources:
         layers.add(_logical_layer_for_formation(source, weak_tie))
     if not layers:
@@ -212,7 +233,10 @@ def _add_social_edge(
     seed: int,
     weak_tie: bool,
     formation_source: str,
+    index: SocialAffinityIndex | None = None,
 ) -> None:
+    if index is None:
+        index = SocialAffinityIndex([left, right])
     existing = graph.get_edge_data(left.agent_id, right.agent_id)
     similarity = _similarity_from_distance(distance, sigma)
     if existing is not None:
@@ -233,11 +257,9 @@ def _add_social_edge(
         last_round = None
         interaction_count = 0
 
-    affinity = community_affinity(left, right)
-    overlap = community_overlap(left, right)
+    explicit_layers, overlap, affinity = index.pair(left.agent_id, right.agent_id)
     layers, layer_strengths, primary_layer, opportunity = _edge_layer_metadata(
-        left,
-        right,
+        explicit_layers,
         formation_sources=formation_sources,
         weak_tie=effective_weak_tie,
     )
@@ -285,12 +307,6 @@ def _add_social_edge(
         last_interaction_round=last_round,
         interaction_count=interaction_count,
     )
-
-
-def _crosses_community(left: ConsumerAgent, right: ConsumerAgent) -> bool:
-    overlap = set(community_overlap(left, right))
-    explicit = set(explicit_social_layers(left, right))
-    return not explicit and ("occupation" not in overlap or "life_stage" not in overlap)
 
 
 def _layer_formation_degree(graph: nx.Graph, agent_id: int, layer: str) -> int:
@@ -341,10 +357,11 @@ def _add_explicit_layer_edges(
     agents: list[ConsumerAgent],
     matrix: np.ndarray,
     sigma: float,
+    index: SocialAffinityIndex,
     target_degrees: Mapping[int, int],
     seed: int,
 ) -> None:
-    row_by_id = {agent.agent_id: index for index, agent in enumerate(agents)}
+    row_by_id = index.row_by_id
     groups = _membership_groups(agents)
     layer_degrees: dict[str, defaultdict[int, int]] = {
         layer: defaultdict(int)
@@ -363,6 +380,7 @@ def _add_explicit_layer_edges(
                 graph,
                 left,
                 right,
+                index=index,
                 distance=distance,
                 sigma=sigma,
                 seed=seed,
@@ -388,7 +406,7 @@ def _add_explicit_layer_edges(
             rng = np.random.default_rng(_stable_seed(seed, layer, group_id, "layer-pairs"))
             if len(pairs) > 1:
                 order = rng.permutation(len(pairs))
-                pairs = [pairs[int(index)] for index in order]
+                pairs = [pairs[position] for position in order.tolist()]
             for left, right in pairs:
                 if layer_degrees[layer][left.agent_id] >= cap:
                     continue
@@ -421,6 +439,7 @@ def _add_explicit_layer_edges(
                     graph,
                     left,
                     right,
+                    index=index,
                     distance=distance,
                     sigma=sigma,
                     seed=seed,
@@ -439,11 +458,12 @@ def _add_triadic_closure(
     agents: list[ConsumerAgent],
     matrix: np.ndarray,
     sigma: float,
+    index: SocialAffinityIndex,
     target_degrees: Mapping[int, int],
     seed: int,
 ) -> None:
     by_id = {agent.agent_id: agent for agent in agents}
-    row_by_id = {agent.agent_id: index for index, agent in enumerate(agents)}
+    row_by_id = index.row_by_id
 
     for source in agents:
         target_degree = int(target_degrees[source.agent_id])
@@ -468,16 +488,20 @@ def _add_triadic_closure(
         source_row = row_by_id[source.agent_id]
         rows = np.asarray([row_by_id[candidate_id] for candidate_id in candidate_ids], dtype=int)
         distances = np.linalg.norm(matrix[rows] - matrix[source_row], axis=1)
-        weights: list[float] = []
-        for index, candidate_id in enumerate(candidate_ids):
-            similarity = _similarity_from_distance(float(distances[index]), sigma)
-            affinity = community_affinity(source, by_id[candidate_id])
-            closure = min(1.0, common_counts[candidate_id] / 4.0)
-            weights.append(max(1e-6, 0.15 * similarity + 0.30 * affinity + 0.75 * closure))
+        closures = np.minimum(
+            1.0,
+            np.asarray([common_counts[candidate_id] for candidate_id in candidate_ids]) / 4.0,
+        )
+        weights = np.maximum(
+            1e-6,
+            0.15 * _similarities_from_distances(distances, sigma)
+            + 0.30 * index.affinities(source_row, rows)
+            + 0.75 * closures,
+        )
 
         rng = np.random.default_rng(_stable_seed(seed, source.agent_id, "triadic-closure"))
         jitter = rng.uniform(0.98, 1.02, size=len(weights))
-        ranked = np.argsort(-(np.asarray(weights, dtype=float) * jitter))
+        ranked = np.argsort(-(weights * jitter))
         choose_count = min(budget, len(candidate_ids))
         chosen = ranked[:choose_count]
         for local_index in np.atleast_1d(chosen):
@@ -488,6 +512,7 @@ def _add_triadic_closure(
                 graph,
                 source,
                 by_id[candidate_id],
+                index=index,
                 distance=float(distances[int(local_index)]),
                 sigma=sigma,
                 seed=seed,
@@ -502,14 +527,15 @@ def _add_structured_weak_ties(
     agents: list[ConsumerAgent],
     matrix: np.ndarray,
     sigma: float,
+    index: SocialAffinityIndex,
     target_edges: int,
     seed: int,
 ) -> None:
     if target_edges <= 0:
         return
     by_id = {agent.agent_id: agent for agent in agents}
-    row_by_id = {agent.agent_id: index for index, agent in enumerate(agents)}
-    ids = [agent.agent_id for agent in agents]
+    row_by_id = index.row_by_id
+    ids = np.asarray([agent.agent_id for agent in agents])
     rng = np.random.default_rng(_stable_seed(seed, "weak-ties"))
     added = 0
     attempts = 0
@@ -524,22 +550,22 @@ def _add_structured_weak_ties(
             two_hop.update(int(value) for value in graph.neighbors(neighbor_id))
         two_hop.discard(source_id)
         two_hop.difference_update(source_neighbors)
-        candidates = [
-            target_id
-            for target_id in two_hop
-            if _crosses_community(by_id[source_id], by_id[target_id])
-        ]
+        source_row = row_by_id[source_id]
+        candidates = _crossing_candidates(index, row_by_id, source_row, list(two_hop))
         formation_source = "weak_two_hop"
 
         if not candidates:
             sampled = rng.choice(ids, size=min(len(ids), 24), replace=False).tolist()
-            candidates = [
-                int(target_id)
-                for target_id in sampled
-                if int(target_id) != source_id
-                and int(target_id) not in source_neighbors
-                and _crosses_community(by_id[source_id], by_id[int(target_id)])
-            ]
+            candidates = _crossing_candidates(
+                index,
+                row_by_id,
+                source_row,
+                [
+                    int(target_id)
+                    for target_id in sampled
+                    if int(target_id) != source_id and int(target_id) not in source_neighbors
+                ],
+            )
             formation_source = "weak_cross_community"
 
         if not candidates:
@@ -552,13 +578,9 @@ def _add_structured_weak_ties(
         if not candidates:
             continue
 
-        source_row = row_by_id[source_id]
         candidate_rows = np.asarray([row_by_id[target_id] for target_id in candidates], dtype=int)
         distances = np.linalg.norm(matrix[candidate_rows] - matrix[source_row], axis=1)
-        affinities = np.asarray(
-            [community_affinity(by_id[source_id], by_id[target_id]) for target_id in candidates],
-            dtype=float,
-        )
+        affinities = index.affinities(source_row, candidate_rows)
         bridge_weights = 0.35 + 0.65 * (1.0 - affinities)
         bridge_weights = bridge_weights / bridge_weights.sum()
         chosen_index = int(rng.choice(len(candidates), p=bridge_weights))
@@ -569,6 +591,7 @@ def _add_structured_weak_ties(
             graph,
             by_id[source_id],
             by_id[target_id],
+            index=index,
             distance=float(distances[chosen_index]),
             sigma=sigma,
             seed=seed,
@@ -623,6 +646,7 @@ def build_knn_graph(
     positive_distances = candidate_distances[candidate_distances > 1e-12]
     sigma = float(np.median(positive_distances)) if positive_distances.size else 1.0
 
+    index = SocialAffinityIndex(agents)
     graph = nx.Graph()
     for agent in agents:
         memberships = agent.context.memberships
@@ -644,6 +668,7 @@ def build_knn_graph(
         agents=agents,
         matrix=matrix,
         sigma=sigma,
+        index=index,
         target_degrees=target_degrees,
         seed=seed,
     )
@@ -655,28 +680,22 @@ def build_knn_graph(
         local_distances = distances[row][1:]
         local_indexes = indexes[row][1:]
         eligible_positions = [
-            index
-            for index, target_index in enumerate(local_indexes)
+            position
+            for position, target_index in enumerate(local_indexes)
             if not graph.has_edge(source.agent_id, agents[int(target_index)].agent_id)
         ]
         if not eligible_positions:
             continue
         eligible_distances = np.asarray(
-            [local_distances[index] for index in eligible_positions],
+            [local_distances[position] for position in eligible_positions],
             dtype=float,
         )
         eligible_indexes = np.asarray(
-            [local_indexes[index] for index in eligible_positions],
+            [local_indexes[position] for position in eligible_positions],
             dtype=int,
         )
-        similarities = np.asarray(
-            [_similarity_from_distance(float(distance), sigma) for distance in eligible_distances],
-            dtype=float,
-        )
-        affinities = np.asarray(
-            [community_affinity(source, agents[int(index)]) for index in eligible_indexes],
-            dtype=float,
-        )
+        similarities = _similarities_from_distances(eligible_distances, sigma)
+        affinities = index.affinities(row, eligible_indexes)
         candidate_weights = 0.55 * similarities + 0.45 * affinities
         candidate_weights = np.maximum(candidate_weights, 1e-6)
         candidate_weights = candidate_weights / candidate_weights.sum()
@@ -698,6 +717,7 @@ def build_knn_graph(
                 graph,
                 source,
                 target,
+                index=index,
                 distance=float(eligible_distances[int(local_index)]),
                 sigma=sigma,
                 seed=seed,
@@ -710,6 +730,7 @@ def build_knn_graph(
         agents=agents,
         matrix=matrix,
         sigma=sigma,
+        index=index,
         target_degrees=target_degrees,
         seed=seed,
     )
@@ -720,6 +741,7 @@ def build_knn_graph(
         agents=agents,
         matrix=matrix,
         sigma=sigma,
+        index=index,
         target_edges=target_weak_edges,
         seed=seed,
     )
@@ -742,8 +764,10 @@ def build_knn_graph(
                 "feature_weights": dict(weights),
             },
         )
+    detail = detail_sink(audit)
+    if detail is not None:
         for agent, vector in zip(agents, matrix, strict=True):
-            audit.emit(
+            detail.emit(
                 "network.agent_vector",
                 {
                     "agent_id": agent.agent_id,
@@ -758,7 +782,7 @@ def build_knn_graph(
                 agent_ids=[agent.agent_id],
             )
         for source_id, target_id, data in graph.edges(data=True):
-            audit.emit(
+            detail.emit(
                 "network.edge",
                 {
                     "source": int(source_id),

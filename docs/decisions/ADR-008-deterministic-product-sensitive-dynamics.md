@@ -3,6 +3,8 @@
 **Date:** 2026-08-17  
 **Status:** Accepted for local Phase 2F implementation
 
+> Changed in part by [ADR-016](ADR-016-model-judged-products-and-launch-market.md): a model may now set each consumer's starting point. The rounds themselves still never call a model.
+
 ## Context
 
 Diagnostics showed that materially different product pitches at the same price were producing nearly identical numerical societies. Negative sentiment was often exactly zero before the first conversation. The cause was structural: baseline beliefs were driven mainly by generic consumer traits and a global price curve, conversation topics favored the strongest absolute beliefs, purchase intent was compressed, and topic analytics discarded stance direction.

@@ -78,7 +78,7 @@ async def test_factory_resolves_ollama_without_deepseek_configuration():
         DEEPSEEK_LIVE_ENABLED=False,
         OLLAMA_FULL_LIVE_CONCURRENCY=2,
         OLLAMA_BASE_URL="http://ollama.test",
-        OLLAMA_NUM_CTX=1536,
+        OLLAMA_NUM_CTX=6144,
     )
     resolved = await resolve_llm_provider(
         "ollama",
@@ -93,7 +93,9 @@ async def test_factory_resolves_ollama_without_deepseek_configuration():
     assert resolved.provider_id == "ollama"
     assert resolved.model_id == "qwen3:8b"
     assert resolved.concurrency == 2
-    assert resolved.provider.context_window == 1536
+    assert resolved.provider.context_window == 6144
+    # Judging a product needs this much, and a second size would reload the model.
+    assert Settings(_env_file=None, OLLAMA_NUM_CTX=1536).ollama_context == 4096
     assert resolved.pricing.cache_hit_usd_per_million == 0
     assert resolved.pricing.cache_miss_usd_per_million == 0
     assert resolved.pricing.output_usd_per_million == 0

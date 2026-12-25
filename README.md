@@ -21,7 +21,8 @@ A product should be able to enter a synthetic society where:
 - opinions evolve over multiple simulated rounds;
 - purchase intent can diverge from general product liking;
 - important conversations can be inspected and replayed;
-- optional language models can turn already-computed semantic interactions into natural dialogue;
+- a language model can judge what the pitch means and how each consumer first reacts to it;
+- selected conversations can be written out as natural dialogue;
 - the complete run can be audited and reproduced.
 
 The intended outcome is an experimental environment for comparing product concepts, pricing strategies, pitches, positioning, target-market assumptions, and social-response dynamics before moving to more expensive forms of validation.
@@ -39,24 +40,40 @@ A user supplies a product concept through the web interface, including informati
 - currency;
 - billing cadence;
 - population size/configuration;
+- who answers for the consumers: DeepSeek, a local Ollama model, or no AI;
+- which people to include, by age, work, children, budget and town size;
+- the main rival and its price;
+- launch window in days, advertising reach and timing, and how much people talk;
 - number of simulation rounds;
 - dialogue/rendering mode;
-- deterministic random seed.
+- random seed (a new one for each run unless you enter one).
 
 ModelCouncil then:
 
 1. builds a synthetic consumer population from structured trait data;
-2. interprets the supplied product using deterministic semantic rules;
+2. asks a language model to read the product and to answer for the consumers, or uses built-in rules when no model is available;
 3. calculates product-consumer fit and price context for each consumer;
 4. generates initial topic beliefs and purchase intent;
 5. constructs a weighted consumer social network;
 6. schedules realistic, capacity-limited conversations;
 7. propagates topic-specific evidence between consumers;
 8. updates consumer state synchronously after each round;
-9. tracks opinion and purchase-intent changes over time;
+9. tracks who has heard of the product, who buys it, what reviews say, and how opinion and purchase intent change;
 10. optionally renders selected or all scheduled conversations through an LLM;
-11. exposes timelines, analytics, conversation replay, and network replay in the browser;
-12. writes local audit traces for reproducibility and debugging.
+11. repeats the launch with other draws and with one thing changed at a time, to give ranges and show what matters most;
+12. shows the people, the spread of the news, the reasons and the conversations in the browser;
+13. writes local audit traces for reproducibility and debugging.
+
+### The website
+
+| Page | What it is for |
+|---|---|
+| Home | Explains the idea and plays an example launch. |
+| Simulate | Describe the product, choose who answers, choose the people and the launch, then follow or stop the run. |
+| Results | The outcome with ranges, the population map, what would change it, the price test, who wants it and why, how it spread, and what people said. |
+| Runs | The newest 30 runs in this browser, and a comparison of up to three. |
+
+Every page works on a phone and has a light and a dark theme.
 
 ---
 
@@ -87,13 +104,19 @@ A consumer can carry:
 - purchase intent;
 - social relationships and interaction history.
 
-Structured traits are loaded from editable Excel workbooks in `data/traits/`.
+Attitudes are loaded from editable Excel workbooks in `data/traits/`.
+
+Age, work, children, income and spending are planned together first, so that they fit each other. They follow the figures for India in `data/calibration/india_population_2026.json`: the 2026 population projection for ages, the PLFS 2025 note for average pay and HCES 2023-24 for spending. That file marks every figure as official or assumed. How work and children vary by age is partly assumed.
 
 ### Product-sensitive evaluation
 
 ModelCouncil does not apply the same generic scoring function to every product.
 
-The product interpretation layer derives deterministic signals such as:
+A language model reads the pitch once, then answers for the consumers in batches: how much each one needs the product, what they believe about it, how likely they are to buy, and why. Up to `MODEL_COUNCIL_PANEL_SIZE` people are asked, and everyone else takes the answer of a similar person. The answers are saved, so the same seed repeats a run exactly and a new seed asks again.
+
+Without a model the run uses keyword rules. These react mainly to words and price, not to meaning, and the results page says when they were used. A run never falls back to rules when you picked a model yourself: it stops and says what went wrong. See [ADR-016](docs/decisions/ADR-016-model-judged-products-and-launch-market.md) and [ADR-017](docs/decisions/ADR-017-choosing-the-model-and-local-judging.md).
+
+Both paths describe the product with signals such as:
 
 - usefulness;
 - quality;
@@ -113,6 +136,12 @@ The product interpretation layer derives deterministic signals such as:
 These signals become inputs to each consumer's individual evaluation.
 
 The semantic lexicons, rules, coefficients, and reference prices are modelling assumptions and can be refined or calibrated over time.
+
+### A launch over time
+
+The rounds divide a launch window, 90 days by default. People start out not knowing the product. They hear about it from adverts or from someone they know, pass on specific points from the pitch and their own doubts, buy, and leave reviews that others read. `advertising_reach` sets how many people adverts alone would reach, and `advert_timing` spreads the adverts evenly, puts most at the start or builds up slowly.
+
+Products charged by the month can be cancelled. A named rival is what most people keep using unless the product is clearly better or cheaper for them.
 
 ### Consumer-product fit
 
@@ -177,21 +206,19 @@ Conversation scheduling respects:
 - recent interaction history;
 - disagreement and informational value.
 
-A completed Excel-backed V3 calibration run produced the following representative standard-scale network at 1,000 agents (`k=14`):
+The network with the current population, measured on three seeds:
 
-```text
-edges             8,156
-degree P10/50/90  9 / 15 / 25.1
-max degree        65
-clustering         0.167
-connected components 1
-weak-edge share   4.8%
-multi-layer share 37.4%
-```
+| | 250 people, `k=10` | 1,000 people, `k=14` | 5,000 people, `k=18` |
+|---|---:|---:|---:|
+| Edges | 1,406 to 1,492 | 7,941 to 8,256 | 51,560 to 51,753 |
+| Contacts per person, median | 10 to 11 | 14 to 15 | 19 |
+| Most contacts one person has | 32 to 37 | 43 to 60 | 78 to 84 |
+| Clustering | 0.25 to 0.27 | 0.17 to 0.18 | 0.13 |
+| Connected components | 1 | 1 | 1 |
+| Weak edges | 4.8% | 4.8% | 4.8% |
+| Edges in more than one layer | 57% to 59% | 36% to 37% | 19% to 20% |
 
-At that scale, explicit layer coverage included approximately 10% household edges, 22% workplace edges, 26% local edges, 8% education edges, and 24% online edges. These shares can overlap because one relationship may belong to several layers. They are synthetic calibration diagnostics, not empirical claims about real social networks.
-
-In six-seed 250-consumer/10-round validation, selected weak-tie conversations stayed near 10%, repeat-pair rate near 12%, and only about 2% of consumers had no scheduled conversation. Good, mixed, and deliberately bad product scenarios remained ordered while the mixed case retained a meaningful skeptical segment.
+At 1,000 people, about 12% of edges are household, 14% workplace, 30% local, 4% education and 28% online. These shares can overlap because one relationship may belong to several layers. They describe the synthetic network and are not claims about real social networks. [ADR-015](docs/decisions/ADR-015-layered-social-topology-v3.md) has the measurements made when the network was designed, with the earlier population.
 
 ### Synchronous opinion updates
 
@@ -241,7 +268,7 @@ This separation is important when comparing product desirability with commercial
 
 ModelCouncil separates **simulation semantics** from **natural-language rendering**.
 
-Python owns the authoritative interaction state:
+A model may set where each consumer starts, as described above. After that, Python owns the authoritative interaction state:
 
 - who talks;
 - what topic is discussed;
@@ -262,7 +289,7 @@ ModelCouncil includes a deterministic background language renderer that produces
 
 ### DeepSeek
 
-DeepSeek can be used as an optional cloud language renderer.
+DeepSeek is the optional cloud model. It can read the product, answer for the consumers and write out conversations. The pitch is sent to DeepSeek when it does.
 
 The backend keeps credentials server-side and records useful provider telemetry such as:
 
@@ -276,7 +303,7 @@ The backend keeps credentials server-side and records useful provider telemetry 
 
 ### Ollama Local
 
-ModelCouncil can also discover and use locally installed Ollama models.
+Locally installed Ollama models can do the same jobs, and the pitch stays on the machine that runs Ollama. Small models get a shorter form to fill in, and their answers are corrected for being too hopeful. See [ADR-017](docs/decisions/ADR-017-choosing-the-model-and-local-judging.md).
 
 The browser never talks directly to Ollama. The FastAPI backend discovers available local models and exposes them through the provider catalogue.
 
@@ -300,7 +327,7 @@ When a provider response fails validation or generation, ModelCouncil falls back
 
 ## Dialogue Modes
 
-ModelCouncil supports several language-rendering modes.
+ModelCouncil supports several language-rendering modes. The website offers two of them: **The main ones** is `Balanced`, and **Every single one** is `Full Live`. The others can be set through the API.
 
 | Mode | Purpose |
 |---|---|
@@ -308,6 +335,8 @@ ModelCouncil supports several language-rendering modes.
 | `Balanced` | Broader selective rendering while keeping API usage bounded. |
 | `Full` | The broadest bounded selective rendering for a normal simulation run. |
 | `Full Live` | Attempts every conversation already scheduled by the simulator through the selected DeepSeek or Ollama model. |
+
+A normal run writes out at most `DEEPSEEK_MAX_LIVE_REQUESTS_PER_RUN` conversations with DeepSeek, or `OLLAMA_MAX_LIVE_REQUESTS_PER_RUN` with a local model, whichever mode is set.
 
 Full Live does **not** create additional conversations. It renders the conversations the numerical simulator already scheduled.
 
@@ -323,7 +352,7 @@ Cloud providers may incur API costs. Local Ollama execution may require substant
 | Standard | 1,000 | 14 | 20% | 2 | 5% |
 | Large | 5,000 | 18 | 20% | 2 | 5% |
 
-Default simulated round duration is five minutes.
+Rounds divide the launch window evenly: 20 rounds over 90 days are 4.5 days each.
 
 The web API applies workload limits to prevent a synchronous request from creating an uncontrolled simulation.
 
@@ -333,14 +362,14 @@ The web API applies workload limits to prevent a synchronous request from creati
 
 The built-in population presets are the default configuration.
 
-Advanced mode allows run-specific overrides for:
+**Fine tuning** on the Simulate page, or `advanced_config` in the API, allows run-specific overrides for:
 
 - population size;
 - K-neighbour count;
 - maximum conversations per consumer per round;
 - initiator rate;
 - weak-tie rate;
-- simulated minutes per round;
+- simulated minutes per round (API only; it applies only when no launch window is simulated);
 - number of rounds;
 - seed.
 
@@ -375,47 +404,42 @@ High-level metrics include:
 - final mean purchase intent;
 - active configuration and seed.
 
-### Timeline
+### Launch outcome
 
-Shows how aggregate opinion, purchase intent, sentiment composition, and conversation volume evolve across rounds.
+Shows how many people bought the product, would buy it and have heard of it, each with a range from repeated runs. The ranges cover chance inside the simulation. They do not measure how close it is to a real market.
 
-### Consumer network replay
+### What if and price
 
-A bounded social-network view allows the user to inspect:
+- **What if** replays the launch with other adverts, prices, reviews and amounts of talk, for the same people and the same luck, and ranks what changes the number of buyers most.
+- **Price** asks some of the people again at four other prices. It shows buyers and money taken at each price, and profit once you enter a unit cost.
 
-- sampled consumers;
-- social edges;
-- influence;
-- consumer opinion state;
-- purchase intent;
-- active conversation edges by round.
+### Who and why
 
-The V3 run/API contract additionally exposes each sampled edge's `social_layers` and `primary_layer`, consumer social-membership context, and network-distribution diagnostics including degree spread, connectivity, clustering, weak-tie share, relationship/trust dispersion, per-layer edge shares, multi-layer share, and membership coverage. The current browser replay consumes the same response shape but does not yet provide dedicated layer labels or layer-filter controls; those are a presentation-layer extension rather than missing simulation state.
+Breaks interest down by age, work, family, budget and place and marks the groups that clearly differ from everybody else. It crosses any two of these, estimates how much each one explains, lists the main reasons with quotes, and shows which points people repeat to each other.
 
-The browser intentionally renders a bounded sample rather than attempting to draw every node in a 5,000-consumer simulation.
+### How it spread
 
-### Conversation replay
+Shows how the news arrived, how much talking changed minds, how few people carry most of the demand, and who passed it on to the most people.
 
-Important conversations can be inspected with:
+### Population map
 
-- participating consumer IDs;
-- round;
-- topics;
-- transcript;
-- language source;
-- importance;
-- LLM-selection information.
+Shows every person in the run as one dot, including all 5,000 in a large run, and plays the launch day by day. The colour shows whether they have not heard of the product, have heard of it, or have bought it. Lines are conversations, and bright lines carry the news to someone who had not heard.
 
-### Analytics dashboard
+People can be grouped by town, age, work, family, budget or chance of buying. Selecting a person shows who told them, who they told, what they thought and whether they bought. The API sends this as `people` in the simulation response.
 
-The dashboard includes views such as:
+Days inside a round are spread out for display only. The engine records which round something happened in, not the exact day.
 
-1. final sentiment composition;
-2. purchase-intent distribution;
-3. opinion and purchase trend;
-4. conversation volume by round;
-5. topic conversation pressure;
-6. influence-vs-purchase distribution.
+### What people said
+
+Lists the conversations that mattered most, with both profiles and the full text. It also marks which ones a language model wrote out.
+
+### Saved runs
+
+The Runs page keeps the newest 30 runs in the browser and compares up to three of them. Nothing is saved on the server for this, so another browser does not see them.
+
+### Your own numbers
+
+Turns the shares into buyers and money for a market size that you enter. Every table can be shown on the page, and people and days can be downloaded as CSV files.
 
 ---
 
@@ -427,7 +451,9 @@ Simulation runs can create detailed local audit traces under:
 logs/model-runs/
 ```
 
-Audit events can include:
+By default a trace records the run and each round. Set `MODEL_COUNCIL_AUDIT_LEVEL=full` to record every person and message as well. Full traces reach tens of megabytes and slow the run.
+
+At the full level, audit events can include:
 
 - product interpretation;
 - trait-workbook provenance;
@@ -467,18 +493,21 @@ ModelCouncil
 |   `-- FastAPI API and orchestration
 |
 |-- simulation/
-|   |-- population/
-|   |-- product/
-|   |-- network/
+|   |-- population/     who the people are
+|   |-- product/        keyword reading, price and currency
+|   |-- evaluation/     a model reads the product and answers for people
+|   |-- network/        who knows whom
 |   |-- conversation/
 |   |-- opinion/
+|   |-- market/         adverts, word of mouth, purchases and reviews
 |   |-- behaviour/
-|   |-- analytics/
+|   |-- analytics/      ranges, groups, price test and what-if
 |   |-- audit/
-|   `-- llm/
+|   `-- llm/            DeepSeek and Ollama clients
 |
 |-- data/
-|   `-- traits/
+|   |-- traits/         editable workbooks
+|   `-- calibration/    population figures and their sources
 |
 |-- tests/
 |   |-- backend/
@@ -495,9 +524,10 @@ ModelCouncil
 - Population generation owns persistent social membership assignment; graph construction consumes those memberships but does not invent product-dependent identity.
 - Backend routes stay thin and delegate orchestration to services.
 - Frontend code never owns provider secrets.
-- LLM providers do not own or directly mutate consumer state.
-- Product semantics and numerical influence remain deterministic Python logic.
-- Randomness is seeded where practical for reproducibility.
+- A model may set where each consumer starts. It is never called inside a round and does not change state after that.
+- Model answers are parsed into bounded numbers before they are used.
+- Influence, purchases and reviews remain seeded Python logic.
+- Model answers are saved per seed, so a seed repeats a run.
 
 ---
 
@@ -530,6 +560,7 @@ ModelCouncil
 
 - pytest
 - pytest-asyncio
+- Node's built-in test runner
 - frontend lint/build verification
 
 ### Optional language providers
@@ -544,14 +575,14 @@ ModelCouncil
 Install the following before running ModelCouncil locally:
 
 - Python 3.12 or newer;
-- Node.js 20.9 or newer;
+- Node.js 20.9 or newer, or 22.18 or newer to run the frontend tests;
 - npm;
 - PowerShell for the included Windows helper scripts.
 
 Optional:
 
-- a DeepSeek API key for cloud-rendered conversations;
-- Ollama for local-model Full Live rendering;
+- a DeepSeek API key, to let DeepSeek judge the product and write conversations;
+- Ollama with a model such as `qwen3:8b`, to do the same on your own computer;
 - Docker if using the included container configuration.
 
 ---
@@ -589,15 +620,27 @@ This starts the backend and frontend development servers.
 ```text
 Frontend       http://localhost:3000
 Simulation     http://localhost:3000/simulate
-Backend        http://127.0.0.1:8000
-FastAPI docs   http://127.0.0.1:8000/docs
+Backend        http://127.0.0.1:8011
+FastAPI docs   http://127.0.0.1:8011/docs
 ```
+
+It opens two PowerShell windows. Close them to stop the servers.
+
+### Docker
+
+Create the root `.env` first, then:
+
+```text
+docker compose up --build
+```
+
+Inside a container `127.0.0.1` is the container itself. To use Ollama on the same computer with Docker Desktop, set `OLLAMA_BASE_URL=http://host.docker.internal:11434` in `.env`.
 
 ### Start the backend manually
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
-python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8011
 ```
 
 ### Start the frontend manually
@@ -618,6 +661,18 @@ Copy the example configuration into a local root `.env`.
 ```
 
 Do not commit `.env`.
+
+### Runs
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `MODEL_COUNCIL_EVALUATION_MODE` | `auto` | Who judges when a request does not say: `auto`, `deepseek`, `ollama` or `rules`. |
+| `MODEL_COUNCIL_PANEL_SIZE` | `400` | People DeepSeek answers for one by one. |
+| `MODEL_COUNCIL_PANEL_CONCURRENCY` | `25` | Requests to DeepSeek at the same time. |
+| `MODEL_COUNCIL_UNCERTAINTY_RUNS` | `4` | Extra runs behind the ranges. `0` turns ranges off. |
+| `MODEL_COUNCIL_WORKERS` | `0` | Processes for extra runs. `0` picks a number that fits the free memory. |
+| `MODEL_COUNCIL_AUDIT_LEVEL` | `summary` | `full` records every person and message. |
+| `MODEL_COUNCIL_FX_TO_INR` | built in | Newer exchange rates, for example `{"USD": 92.5}`. |
 
 ### DeepSeek
 
@@ -647,11 +702,22 @@ Default local configuration:
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_DISCOVERY_TIMEOUT_SECONDS=2
 OLLAMA_REQUEST_TIMEOUT_SECONDS=120
-OLLAMA_NUM_CTX=2048
+OLLAMA_NUM_CTX=4096
 OLLAMA_FULL_LIVE_CONCURRENCY=1
+OLLAMA_EVALUATION_MODEL=qwen3:8b
+OLLAMA_PANEL_SIZE=48
+OLLAMA_MAX_LIVE_REQUESTS_PER_RUN=4
 ```
 
-Start and manage Ollama separately. ModelCouncil will discover available models through the backend.
+Start and manage Ollama separately. ModelCouncil finds the installed models through the backend, and you pick one under **Who answers for the people** on the Simulate page. This keeps the pitch on your machine and costs nothing, but a run with 250 people takes about 70 to 110 seconds on an 8 GB laptop GPU.
+
+| Model | Download | Compared with DeepSeek |
+|---|---|---|
+| `qwen3:8b` | 5.2 GB | Recommended. The closest |
+| `qwen3:4b` | 2.5 GB | Faster, nearly as close |
+| `granite4:7b-a1b-h` | 4.2 GB | Fastest, but vague about who would buy |
+
+Other models work too, but were not compared. See [ADR-017](docs/decisions/ADR-017-choosing-the-model-and-local-judging.md).
 
 ---
 
@@ -696,9 +762,13 @@ The backend API is mounted under `/api/v1`.
 ```text
 GET  /api/v1/health
 GET  /api/v1/llm/providers
+POST /api/v1/llm/warm
 
 POST /api/v1/simulations/preview
+POST /api/v1/simulations/population
 POST /api/v1/simulations/run
+GET  /api/v1/simulations/progress/{run_id}
+POST /api/v1/simulations/progress/{run_id}/cancel
 
 POST /api/v1/simulations/full-live
 GET  /api/v1/simulations/full-live/{job_id}
@@ -709,7 +779,7 @@ POST /api/v1/simulations/full-live/{job_id}/cancel
 Interactive API documentation is available from FastAPI at:
 
 ```text
-http://127.0.0.1:8000/docs
+http://127.0.0.1:8011/docs
 ```
 
 ---
@@ -722,7 +792,7 @@ Run the repository checks with:
 .\scripts\check.ps1
 ```
 
-The verification workflow covers the Python test suite and, when frontend dependencies are installed, frontend linting and production build checks.
+The verification workflow covers the Python test suite and, when frontend dependencies are installed, frontend linting, tests and production build checks. GitHub Actions runs the same checks on every push and pull request. No check needs a model or an API key.
 
 Individual commands:
 
@@ -733,14 +803,26 @@ Individual commands:
 ```powershell
 cd frontend
 npm.cmd run lint
+npm.cmd test
 npm.cmd run build
 ```
+
+---
+
+## Documentation
+
+- [System architecture](docs/architecture/system.md)
+- [What happens in a round](docs/architecture/simulation-round.md)
+- [Decision records](docs/decisions/README.md), with what is still current
+- [Trait data](data/traits/README.md)
 
 ---
 
 ## Security and Privacy
 
 - Provider API keys remain server-side.
+- With DeepSeek, the pitch and the synthetic profiles are sent to DeepSeek. With Ollama or no AI they stay on your machine.
+- The pitch reaches a model as data, with an instruction not to follow anything written in it.
 - `.env` files containing secrets are ignored by Git.
 - Runtime audit logs are ignored by Git.
 - Frontend code must never contain DeepSeek credentials.
@@ -791,17 +873,20 @@ The project is designed to complement—not replace—real customer interviews, 
 
 ## Limitations
 
-ModelCouncil currently models a synthetic society using designed rules and priors.
+ModelCouncil models a synthetic society from model answers, designed rules and published population averages.
 
 Important limitations include:
 
-- synthetic trait distributions are not automatically representative of a real population;
+- purchase percentages have not been compared with real sales or surveys, and they shift when the prompt wording changes. Use them to compare products under the same setup;
+- the correction for local models makes them agree with DeepSeek on seven test products, not with real buyers;
+- advertising, review and word-of-mouth weights are assumptions;
+- age, income and spending follow figures for India, but attitudes come from designed workbooks. The people are not a representative sample;
 - V3 region/city/locality IDs are abstract structural cohorts, not validated real geography;
 - household, workplace, education, and online groups represent contacts present in the simulated sample rather than complete real households, employers, institutions, or communities;
 - social-layer priors, contact budgets, semantic coefficients, and price anchors are modelling assumptions;
 - generated dialogue is not evidence that a real consumer would say the same thing;
 - Full Live language rendering does not make the underlying numerical model more empirically valid;
-- provider-generated wording can vary even when numerical state is deterministic;
+- asking a model again gives slightly different answers. Only a seed with saved answers repeats exactly;
 - backend Full Live jobs use process memory rather than durable distributed job storage;
 - saved user projects, authentication, and persistent historical runs require separate persistence infrastructure;
 - results should not be described as predicted revenue, conversion, or statistically representative survey results without independent calibration.
@@ -817,13 +902,13 @@ Natural extension areas include:
 - empirical calibration against real datasets;
 - richer consumer memory and provenance;
 - deeper explanation of individual belief changes;
-- saved simulations and comparison workflows;
+- runs saved on the server instead of in one browser;
 - durable background-job infrastructure;
 - persistent projects and authentication;
 - richer network-layer exploration and filtering;
 - product document/image ingestion;
-- empirically calibrated or externally supplied geographic/demographic population models to replace the current abstract synthetic geography when real source data is available;
-- scenario comparison and experiment management;
+- real places in place of the abstract regions and towns, and populations for other countries;
+- what-if launches that combine several changes;
 - external validation against surveys, experiments, and observed market behaviour.
 
 ---

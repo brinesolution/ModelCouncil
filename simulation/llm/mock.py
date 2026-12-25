@@ -17,10 +17,11 @@ class MockLLMProvider:
         user_prompt: str,
         max_tokens: int = 700,
         json_schema: dict[str, Any] | None = None,
+        temperature: float | None = None,
         audit: RunAuditSink | None = None,
         audit_context: ProviderAuditContext | None = None,
     ) -> LLMJsonResponse:
-        del json_schema, audit, audit_context
+        del json_schema, temperature, audit, audit_context
         try:
             prompt = json.loads(user_prompt)
             dynamic = prompt.get("dynamic_conversation", {})

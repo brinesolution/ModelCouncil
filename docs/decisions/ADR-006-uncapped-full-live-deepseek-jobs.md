@@ -3,6 +3,8 @@
 **Status:** Accepted locally  
 **Date:** 2026-08-17
 
+> Changed in part by [ADR-007](ADR-007-provider-registry-and-ollama-local.md) and [ADR-017](ADR-017-choosing-the-model-and-local-judging.md): Full Live also works with a local Ollama model, and a model may judge the product before the simulation starts. Writing out conversations still never changes a number.
+
 ## Context
 
 ModelCouncil already supports selective post-simulation DeepSeek transcript rendering. Those ordinary web runs deliberately cap live requests so a synchronous HTTP request cannot unexpectedly issue hundreds or thousands of model calls.

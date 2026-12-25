@@ -11,9 +11,17 @@ from simulation.domain.consumer_context import (
     DemographicContext,
     EconomicContext,
     EmotionContext,
+    HouseholdContext,
     OccupationContext,
     SocialContext,
     TechnologyContext,
+)
+from simulation.population.audience import Audience
+from simulation.population.calibration import (
+    PersonPlan,
+    PopulationCalibration,
+    archetype_fit,
+    plan_audience,
 )
 from simulation.population.compatibility import apply_compatibility_rules, parse_compatibility_rule
 from simulation.population.correlations import (
@@ -32,7 +40,7 @@ from simulation.population.sampling import (
 )
 from simulation.population.social_memberships import assign_social_memberships
 from simulation.population.trait_repository import TraitCatalog, TraitRepository, TraitValue
-from simulation.audit.logger import RunAuditSink
+from simulation.audit.logger import RunAuditSink, detail_sink
 
 OCCUPATIONS = (
     "Student",
@@ -51,28 +59,46 @@ def generate_population(
     seed: int = 42,
     traits: TraitRepository | None = None,
     audit: RunAuditSink | None = None,
+    calibration: PopulationCalibration | None = None,
+    audience: Audience | None = None,
 ) -> list[ConsumerAgent]:
     """Generate a reproducible synthetic population.
 
     When an explicit trait repository is supplied its normalized categories become
     the population priors. Without one, the original bootstrap distributions remain
     available so tests and development never depend on external workbook files.
+
+    With a calibration, age, activity, children and income are planned together
+    against published figures before attitudes are sampled. An ``audience`` then
+    limits who is drawn; it needs the calibration to know who people are.
     """
     if size < 2:
         raise ValueError("Population size must be at least 2.")
 
     rng = np.random.default_rng(seed)
     if traits is None:
-        agents = _generate_bootstrap_population(size=size, rng=rng, audit=audit)
+        agents = _generate_bootstrap_population(size=size, rng=rng, audit=detail_sink(audit))
     else:
         load_catalog = traits.load_catalog
         if audit is not None and "audit" in inspect.signature(load_catalog).parameters:
             catalog = load_catalog(audit=audit)
         else:
             catalog = load_catalog()
-        agents = _generate_catalog_population(size=size, rng=rng, catalog=catalog, audit=audit)
+        agents = _generate_catalog_population(
+            size=size,
+            rng=rng,
+            catalog=catalog,
+            audit=detail_sink(audit),
+            plans=(
+                plan_audience(size, seed, catalog, calibration, audience or Audience())
+                if calibration is not None
+                else None
+            ),
+        )
 
-    assign_social_memberships(agents, seed=seed, audit=audit)
+    assign_social_memberships(
+        agents, seed=seed, audit=audit, places=audience.places if audience is not None else ()
+    )
     return agents
 
 
@@ -81,6 +107,7 @@ def _generate_catalog_population(
     rng: np.random.Generator,
     catalog: TraitCatalog,
     audit: RunAuditSink | None = None,
+    plans: list[PersonPlan] | None = None,
 ) -> list[ConsumerAgent]:
     agents: list[ConsumerAgent] = []
     compatibility_rules = (
@@ -90,13 +117,24 @@ def _generate_catalog_population(
     )
 
     for agent_id in range(size):
-        demographic = _sample(catalog, "demographics", rng) if catalog.has_category("demographics") else None
-        occupation = (
-            sample_occupation_for_demographic(catalog.category("occupations"), demographic, rng)
-            if demographic is not None
-            else _sample(catalog, "occupations", rng)
-        )
-        archetype = _sample(catalog, "archetypes", rng) if catalog.has_category("archetypes") else None
+        plan = plans[agent_id] if plans is not None else None
+        if plan is not None:
+            demographic = plan.demographic
+            occupation = plan.occupation
+        else:
+            demographic = (
+                _sample(catalog, "demographics", rng)
+                if catalog.has_category("demographics")
+                else None
+            )
+            occupation = (
+                sample_occupation_for_demographic(
+                    catalog.category("occupations"), demographic, rng
+                )
+                if demographic is not None
+                else _sample(catalog, "occupations", rng)
+            )
+        archetype = _sample_archetype(catalog, rng, plan)
         personality = _sample_with_archetype_preference(
             catalog, "personality", rng, archetype, "preferred_personality"
         )
@@ -120,7 +158,9 @@ def _generate_catalog_population(
         emotion = _sample(catalog, "emotions", rng) if catalog.has_category("emotions") else None
 
         occupation_min_age = int(_number(occupation, "min_age", 18))
-        if demographic is not None:
+        if plan is not None:
+            demographic_min_age = demographic_max_age = min_age = max_age = plan.age
+        elif demographic is not None:
             demographic_min_age = int(_number(demographic, "age_min", 18))
             demographic_max_age = int(_number(demographic, "age_max", 55))
             min_age = max(occupation_min_age, demographic_min_age)
@@ -134,15 +174,19 @@ def _generate_catalog_population(
             demographic_max_age = max(occupation_min_age + 1, 55)
             min_age = occupation_min_age
             max_age = demographic_max_age
-        age = int(rng.integers(min_age, max_age + 1))
+        age = plan.age if plan is not None else int(rng.integers(min_age, max_age + 1))
 
         income_trace: dict[str, object] = {}
-        income_score = sample_income(
-            rng,
-            _number(occupation, "income_min", 0.15),
-            _number(occupation, "income_max", 0.75),
-            occupation.key,
-            trace=income_trace,
+        income_score = (
+            plan.income_score
+            if plan is not None
+            else sample_income(
+                rng,
+                _number(occupation, "income_min", 0.15),
+                _number(occupation, "income_max", 0.75),
+                occupation.key,
+                trace=income_trace,
+            )
         )
 
         emotionality_trace: dict[str, float] = {}
@@ -212,7 +256,9 @@ def _generate_catalog_population(
         technology_adoption_trace: dict[str, float] = {}
         technology_adoption = jitter_normalized(
             rng,
-            _number(technology, "technology_adoption", 0.55),
+            _number(technology, "technology_adoption", 0.55)
+            # Older adults adopt new technology somewhat later on average.
+            - (0.004 * (age - 35) if plan is not None else 0.0),
             sigma=0.06,
             trace=technology_adoption_trace,
         )
@@ -272,6 +318,16 @@ def _generate_catalog_population(
                 technology=_technology_context_from(technology),
                 social=_social_context_from(social),
                 archetype_key=archetype.key if archetype is not None else "unspecified",
+                household=(
+                    HouseholdContext(
+                        activity=plan.activity,
+                        monthly_income_inr=plan.monthly_income_inr,
+                        spend_per_person_inr=plan.household_spend_per_person_inr,
+                        youngest_child_age=plan.youngest_child_age,
+                    )
+                    if plan is not None
+                    else HouseholdContext()
+                ),
             ).normalized(),
         )
         applied_rules = apply_compatibility_rules(
@@ -358,6 +414,24 @@ def _generate_catalog_population(
             )
 
     return agents
+
+
+def _sample_archetype(
+    catalog: TraitCatalog,
+    rng: np.random.Generator,
+    plan: PersonPlan | None,
+) -> TraitValue | None:
+    if not catalog.has_category("archetypes"):
+        return None
+    if plan is None:
+        return _sample(catalog, "archetypes", rng)
+    values = catalog.category("archetypes")
+    weights = np.asarray(
+        [value.probability * archetype_fit(value, plan) for value in values], dtype=float
+    )
+    if weights.sum() <= 0:
+        return _sample(catalog, "archetypes", rng)
+    return values[int(rng.choice(len(values), p=weights / weights.sum()))]
 
 
 def _demographic_context_from(value: TraitValue | None) -> DemographicContext:

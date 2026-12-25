@@ -214,7 +214,7 @@ def test_preview_without_advanced_reports_registered_preset_mode() -> None:
 
 
 def test_ordinary_run_uses_advanced_values_end_to_end(monkeypatch) -> None:
-    monkeypatch.setattr(simulation_service, "_deepseek_provider_or_none", lambda: None)
+    monkeypatch.setattr(simulation_service, "choose_evaluator", lambda *_: None)
     response = client.post(
         "/api/v1/simulations/run",
         json=_payload(
@@ -247,7 +247,8 @@ def test_ordinary_run_uses_advanced_values_end_to_end(monkeypatch) -> None:
     }
     assert len(body["timeline"]) == 3
     assert [point["round"] for point in body["replay"]] == [0, 1, 2]
-    assert body["replay"][1]["simulated_minutes"] == 2
+    # The replay clock follows the launch window: 90 days split over two rounds.
+    assert body["replay"][1]["simulated_minutes"] == 90 * 1440 / 2
 
 
 def test_equivalent_preset_and_advanced_values_produce_same_numerical_result() -> None:

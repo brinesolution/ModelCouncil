@@ -63,6 +63,16 @@ def test_auto_default_is_monthly_for_software_service_and_one_time_for_physical_
     assert resolve_billing_cadence(physical) is BillingCadence.one_time
 
 
+def test_service_centres_do_not_make_a_kettle_a_subscription():
+    kettle = ProductKnowledge(
+        name="Kettle",
+        category="Kitchen",
+        pitch="A steel kettle with a two-year warranty and service centres in 40 cities.",
+        price=899,
+    )
+    assert resolve_billing_cadence(kettle) is BillingCadence.one_time
+
+
 def test_product_knowledge_exposes_resolved_billing_cadence():
     product = _product(pitch="Personalized coaching with a monthly subscription.")
 

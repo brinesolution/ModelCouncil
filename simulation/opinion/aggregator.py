@@ -74,6 +74,8 @@ def aggregate_round_evidence(
     can therefore be evaluated against the same S(t), and the caller commits the
     combined delta only after all agents have been processed.
     """
+    if not evidence:
+        return RoundAggregation(belief_updates={}, confidence_delta=0.0)
     grouped: dict[str, list[TopicEvidence]] = defaultdict(list)
     for item in evidence:
         grouped[item.topic].append(item)
@@ -143,10 +145,11 @@ def aggregate_round_evidence(
 
         weight_array = np.asarray(weights, dtype=float)
         stance_array = np.asarray(weighted_stances, dtype=float)
-        target = float(np.average(stance_array, weights=weight_array))
-        social_pressure = 1.0 - float(np.exp(-saturation_beta * weight_array.sum()))
+        weight_sum = weight_array.sum()
+        target = float((stance_array * weight_array).sum() / weight_sum)
+        social_pressure = 1.0 - float(np.exp(-saturation_beta * weight_sum))
         raw_delta = social_pressure * (target - current)
-        clipped_delta = float(np.clip(raw_delta, -max_topic_delta, max_topic_delta))
+        clipped_delta = max(-max_topic_delta, min(max_topic_delta, raw_delta))
         effective_noise_std = social_noise_std(
             clipped_delta,
             base_noise_std=noise_std,
@@ -171,7 +174,7 @@ def aggregate_round_evidence(
                     "topic": topic,
                     "current": current,
                     "evidence_items": evidence_details,
-                    "weight_sum": float(weight_array.sum()),
+                    "weight_sum": float(weight_sum),
                     "target": target,
                     "social_pressure": social_pressure,
                     "raw_delta": raw_delta,
@@ -191,13 +194,15 @@ def aggregate_round_evidence(
                 agent_ids=[agent.agent_id],
             )
 
-        disagreement = float(np.average(np.abs(stance_array - target), weights=weight_array))
+        disagreement = float(
+            (np.abs(stance_array - target) * weight_array).sum() / weight_sum
+        )
         agreement = 1.0 - min(1.0, disagreement)
-        confidence_signals.append((agreement - 0.5) * min(1.0, weight_array.sum()))
+        confidence_signals.append((agreement - 0.5) * min(1.0, weight_sum))
 
     confidence_delta = 0.0
     if confidence_signals:
-        confidence_delta = float(np.clip(np.mean(confidence_signals) * 0.08, -0.05, 0.05))
+        confidence_delta = max(-0.05, min(0.05, float(np.mean(confidence_signals)) * 0.08))
 
     return RoundAggregation(
         belief_updates=updates,

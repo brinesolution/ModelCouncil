@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "description": "Targets used to make the synthetic adults hang together (age, activity, children, income). Traits still come from data/traits.",
+  "age_range": [18, 68],
+  "age_share_percent": {
+    "basis": "official",
+    "source": "Report of the Technical Group on Population Projections (July 2020), MoHFW, 2026 projection; Table 1.2 in 'Women and Men in India 2023', MoSPI. Mean of the male and female columns, all India.",
+    "url": "https://mospi.gov.in/sites/default/files/reports_and_publication/statistical_publication/Women_Men/mw23/Population.pdf",
+    "bands": [
+      {"min": 15, "max": 19, "share": 8.25},
+      {"min": 20, "max": 24, "share": 8.65},
+      {"min": 25, "max": 29, "share": 8.85},
+      {"min": 30, "max": 34, "share": 8.35},
+      {"min": 35, "max": 39, "share": 7.6},
+      {"min": 40, "max": 44, "share": 6.85},
+      {"min": 45, "max": 49, "share": 6.1},
+      {"min": 50, "max": 54, "share": 5.45},
+      {"min": 55, "max": 59, "share": 4.7},
+      {"min": 60, "max": 64, "share": 3.75},
+      {"min": 65, "max": 69, "share": 2.8}
+    ]
+  },
+  "activity_by_age": {
+    "basis": "assumption",
+    "source": "Split by age is a modelling assumption, set so the overall worker share is close to the urban worker population ratio of about 50% for ages 15+ and the share of 15-29s not in work or study is close to 25% (PLFS 2025 press note).",
+    "url": "https://www.mospi.gov.in/uploads/latestReleases/latest_release_1774607827733_3e8964a9-268b-4cc9-ad65-cfc8a9e32f08_Press_note_AR_PLFS_2025_23032025_V2.1_26032026_final.pdf",
+    "bands": [
+      {"min": 18, "max": 21, "student": 0.52, "worker": 0.28, "homemaker": 0.10, "seeking_work": 0.10, "retired": 0.0},
+      {"min": 22, "max": 24, "student": 0.24, "worker": 0.44, "homemaker": 0.17, "seeking_work": 0.15, "retired": 0.0},
+      {"min": 25, "max": 29, "student": 0.05, "worker": 0.60, "homemaker": 0.26, "seeking_work": 0.09, "retired": 0.0},
+      {"min": 30, "max": 44, "student": 0.0, "worker": 0.63, "homemaker": 0.34, "seeking_work": 0.03, "retired": 0.0},
+      {"min": 45, "max": 59, "student": 0.0, "worker": 0.60, "homemaker": 0.36, "seeking_work": 0.02, "retired": 0.02},
+      {"min": 60, "max": 68, "student": 0.0, "worker": 0.32, "homemaker": 0.33, "seeking_work": 0.0, "retired": 0.35}
+    ]
+  },
+  "children": {
+    "basis": "assumption",
+    "source": "Age at the birth of the youngest child is drawn around 28. Fertility peaks at ages 25-29, then 20-24 (SRS Statistical Report 2022). The spread and the share who ever have children are assumptions.",
+    "ever_parent_share": 0.9,
+    "age_at_youngest_birth_mean": 28.0,
+    "age_at_youngest_birth_sd": 4.5,
+    "minimum_age_at_birth": 20
+  },
+  "monthly_earnings_inr": {
+    "basis": "official mean, assumed spread",
+    "source": "PLFS 2025 press note: regular salaried workers average Rs 24,217 (men) and Rs 18,353 (women) a month, all India; weighted by their shares of salaried work. The spread and age curve are assumptions.",
+    "url": "https://www.mospi.gov.in/uploads/latestReleases/latest_release_1774607827733_3e8964a9-268b-4cc9-ad65-cfc8a9e32f08_Press_note_AR_PLFS_2025_23032025_V2.1_26032026_final.pdf",
+    "mean": 22800,
+    "log_sd": 0.7
+  },
+  "household_spend_per_person_inr": {
+    "basis": "official",
+    "source": "HCES 2023-24: urban average monthly spending per person Rs 6,996; poorest 5% Rs 2,376; richest 5% Rs 20,310. log_sd is fitted to those three figures.",
+    "url": "https://www.mospi.gov.in/sites/default/files/press_release/HCES_Press_Note_2023-24_27122024_rev.pdf",
+    "mean": 6996,
+    "log_sd": 0.55
+  }
+}

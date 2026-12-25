@@ -3,6 +3,8 @@
 **Status:** Accepted locally  
 **Date:** 2026-08-17
 
+> Replaced by [ADR-018](ADR-018-results-as-a-story-and-two-themes.md), except for point 5: charts are still drawn without a chart library.
+
 ## Context
 
 ModelCouncil had a functional but visually generic light UI and only a small number of bespoke SVG visualizations. The project now needs a coherent portfolio-grade product identity plus richer analytics without turning the frontend into a dependency-heavy chart application.

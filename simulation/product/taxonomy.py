@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 import re
 
 
@@ -73,6 +74,7 @@ def _fallback_taxonomy(text: str) -> ProductTaxonomy:
     return ProductTaxonomy("general", "general")
 
 
+@lru_cache(maxsize=4096)
 def _normalize(text: str) -> str:
     compact = re.sub(r"[^a-z0-9]+", " ", str(text).lower())
     return " ".join(compact.split())

@@ -8,6 +8,7 @@ import numpy as np
 from simulation.conversation.models import ConversationPair
 from simulation.domain.agent import ConsumerAgent
 from simulation.audit.logger import RunAuditSink
+from simulation.sampling import pick
 from simulation.opinion.dynamics_config import (
     DEFAULT_INFLUENCE_DYNAMICS,
     InfluenceDynamicsConfig,
@@ -57,6 +58,7 @@ def schedule_conversations(
     initiator_rate: float = 0.20,
     dynamics: InfluenceDynamicsConfig = DEFAULT_INFLUENCE_DYNAMICS,
     audit: RunAuditSink | None = None,
+    only_aware_start: bool = False,
 ) -> list[ConversationPair]:
     """Schedule a sparse set of conversations for one round.
 
@@ -90,6 +92,15 @@ def schedule_conversations(
         ],
         dtype=float,
     )
+    if only_aware_start:
+        # Nobody opens a conversation about a product they have not heard of.
+        aware = np.asarray([agent.state.aware for agent in agents], dtype=bool)
+        desired_initiators = min(
+            int(round(int(aware.sum()) * initiator_rate)), int(aware.sum())
+        )
+        if desired_initiators == 0:
+            return []
+        activity_weights = np.where(aware, activity_weights, 0.0)
     activity_weights /= activity_weights.sum()
 
     initiator_indexes = rng.choice(
@@ -214,12 +225,12 @@ def schedule_conversations(
         if weak_indexes and float(rng.random()) < dynamics.weak_tie_exploration_weight:
             weak_weights = weights[weak_indexes]
             weak_weights /= weak_weights.sum()
-            local_index = int(rng.choice(len(weak_indexes), p=weak_weights))
+            local_index = pick(rng, weak_weights)
             chosen_index = weak_indexes[local_index]
             selection_probability = float(weak_weights[local_index])
             selection_path = "weak_exploration"
         else:
-            chosen_index = int(rng.choice(len(target_ids), p=weights))
+            chosen_index = pick(rng, weights)
             selection_probability = float(weights[chosen_index])
         target_id = int(target_ids[chosen_index])
         chosen_score = float(neighbor_options[chosen_index][1])

@@ -3,6 +3,8 @@
 **Date:** 2026-08-17  
 **Status:** Accepted for the local Phase 2 implementation
 
+> Changed in part by [ADR-017](ADR-017-choosing-the-model-and-local-judging.md): the model is now chosen for every run, not only for Full Live, and it may also judge the product. The context window is at least 4,096 tokens.
+
 ## Context
 
 Full Live originally constructed DeepSeek directly. That made the job system cloud-provider-specific and would require branching through the renderer, API, and UI for every additional model source.

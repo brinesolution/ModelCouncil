@@ -20,5 +20,5 @@ finally {
 }
 
 Write-Host "ModelCouncil dependencies installed."
-Write-Host "Backend:  $Python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000"
+Write-Host "Backend:  $Python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8011"
 Write-Host "Frontend: cd `"$Root\frontend`"; npm.cmd run dev"

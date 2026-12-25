@@ -4,7 +4,7 @@ import numpy as np
 
 
 def clip01(value: float) -> float:
-    return float(np.clip(value, 0.0, 1.0))
+    return max(0.0, min(1.0, float(value)))
 
 
 def jitter_normalized(

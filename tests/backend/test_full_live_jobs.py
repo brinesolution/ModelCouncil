@@ -14,7 +14,7 @@ from simulation.llm.mock import MockLLMProvider
 
 def test_full_live_concurrency_setting_defaults_and_validates():
     settings = Settings(_env_file=None)
-    assert settings.deepseek_full_live_concurrency == 4
+    assert settings.deepseek_full_live_concurrency == 16
 
     with pytest.raises(ValueError):
         Settings(_env_file=None, DEEPSEEK_FULL_LIVE_CONCURRENCY=0)
@@ -86,7 +86,7 @@ async def test_job_manager_failure_message_is_sanitized():
         llm_model="deepseek-v4-flash",
     )
 
-    await manager.fail(job.job_id, RuntimeError("Bearer secret-test-value upstream exploded"))
+    await manager.fail(job.job_id)
     failed = await manager.get(job.job_id)
 
     assert failed is not None

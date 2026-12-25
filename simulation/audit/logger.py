@@ -30,6 +30,18 @@ class RunAuditSink(Protocol):
     def close(self) -> None: ...
 
 
+def detail_sink(audit: RunAuditSink | None) -> RunAuditSink | None:
+    """Return the sink for per-person and per-message events.
+
+    A run at the summary level records what happened in the run and in each round.
+    Per-person records make files of tens of megabytes and dominate the runtime, so
+    they are written only at the full level.
+    """
+    if audit is None or not getattr(audit, "detailed", True):
+        return None
+    return audit
+
+
 class NullRunAuditLogger:
     run_id = "null"
     event_counts: dict[str, int] = {}
@@ -96,7 +108,14 @@ class MemoryRunAuditLogger:
 
 
 class JsonlRunAuditLogger:
-    def __init__(self, *, root: Path | str, run_id: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        root: Path | str,
+        run_id: str | None = None,
+        detailed: bool = True,
+    ) -> None:
+        self.detailed = detailed
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.run_id = run_id or uuid4().hex

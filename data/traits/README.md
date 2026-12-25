@@ -52,6 +52,8 @@ If `category` is absent, the loader falls back to the workbook filename stem.
 
 ## Current category intent
 
+Age, work, children, income and spending are not taken from these workbooks alone. They are planned together first, using `data/calibration/india_population_2026.json`, and the traits are then sampled to fit each person. Without that file the workbooks decide everything.
+
 - `demographics` — age-band/household/urbanity starting profiles;
 - `occupations` — occupation priors with minimum age, income range, and technology exposure;
 - `personality` — logicality, emotionality, stubbornness, risk, curiosity, sociability;

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 import math
 import re
@@ -139,7 +139,10 @@ def resolve_billing_cadence(product: ProductKnowledge) -> BillingCadence:
     category_source = product.category.lower()
     if _contains_any(category_source, _PHYSICAL_HINTS):
         return BillingCadence.one_time
-    if _contains_any(source, _SERVICE_HINTS):
+    # "Service centres in 40 cities" does not make a kettle a subscription.
+    if _contains_any(re.sub(r"\bservices?\b(?! app)", " ", product.pitch.lower()), _SERVICE_HINTS) or (
+        _contains_any(category_source, _SERVICE_HINTS)
+    ):
         return BillingCadence.monthly
     return BillingCadence.one_time
 
@@ -160,6 +163,7 @@ def build_consumer_price_context(
     category_family: str,
     need: float,
     audit: RunAuditSink | None = None,
+    reference_price_inr: float | None = None,
 ) -> ConsumerPriceContext:
     cadence = resolve_billing_cadence(product)
     taxonomy = resolve_product_taxonomy(
@@ -167,6 +171,10 @@ def build_consumer_price_context(
         " ".join((product.pitch, *product.features)),
     )
     price_reference = resolve_price_reference(taxonomy, cadence)
+    if reference_price_inr is not None:
+        price_reference = replace(
+            price_reference, reference_price_inr=reference_price_inr, source="model"
+        )
     reference_price = price_reference.reference_price_inr
     if product.price is None or product.price <= 0:
         context = ConsumerPriceContext(

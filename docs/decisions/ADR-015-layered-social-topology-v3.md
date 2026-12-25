@@ -3,6 +3,8 @@
 **Status:** Accepted / implemented locally  
 **Date:** 2026-08-22
 
+> The measurements below were made with the population of that time. The [README](../../README.md#layered-social-network-simulation) has the current ones.
+
 ## Context
 
 K-map V2 repaired the original purchase-trait KNN topology by separating persistent social attributes from product response, introducing heterogeneous target degree, structured weak ties, directional trust, and slow relationship evolution.

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 
 from simulation.domain.agent import ConsumerAgent
 from simulation.audit.logger import RunAuditSink
+from simulation.sampling import pick
 
 
 _TOPICS = ("price", "usefulness", "quality", "trust", "novelty", "privacy")
@@ -87,6 +90,7 @@ def select_conversation_topic(
     audit: RunAuditSink | None = None,
     round_index: int | None = None,
     conversation_id: str | None = None,
+    topic_weights: Mapping[str, float] | None = None,
 ) -> tuple[str, float]:
     scores, score_components = _score_conversation_topic_details(
         speaker,
@@ -95,6 +99,9 @@ def select_conversation_topic(
         reply_to_topic=reply_to_topic,
         reply_to_stance=reply_to_stance,
     )
+    if topic_weights is not None:
+        # Nobody debates the privacy settings of a frying pan.
+        scores = {topic: score * topic_weights.get(topic, 1.0) for topic, score in scores.items()}
     topics = list(_TOPICS)
     weights = np.asarray([scores[topic] for topic in topics], dtype=float)
     # A small bounded jitter keeps repeated conversations from becoming mechanically
@@ -103,7 +110,7 @@ def select_conversation_topic(
     weights *= jitter
     weights = np.power(np.maximum(weights, 0.001), 1.20)
     weights /= weights.sum()
-    topic = str(rng.choice(topics, p=weights))
+    topic = topics[pick(rng, weights)]
     stance = float(speaker.state.beliefs.as_dict()[topic])
     if audit is not None:
         audit.emit(
@@ -178,4 +185,4 @@ def _topic_relevance(
 
 
 def _mean(*values: float) -> float:
-    return float(np.clip(sum(values) / len(values), 0.0, 1.0))
+    return max(0.0, min(1.0, float(sum(values) / len(values))))

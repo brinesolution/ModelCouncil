@@ -3,6 +3,8 @@
 **Date:** 2026-08-18  
 **Status:** Accepted / implemented locally
 
+> The website now calls these controls **Fine tuning** ([ADR-018](ADR-018-results-as-a-story-and-two-themes.md)), and simulated minutes per round can only be set through the API. The limits and the server-side checks are unchanged.
+
 ## Context
 
 ModelCouncil's Small, Standard, and Large presets are intentionally simple and safe for normal product experiments, but they make iterative debugging expensive because population size, K, conversation capacity, initiator rate, weak-tie rate, and simulated round duration are fixed. Testing Full Live providers, audit traces, conversation behavior, and backend/UI changes often needs a 20–100 agent run for only a few rounds.

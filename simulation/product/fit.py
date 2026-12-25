@@ -22,6 +22,11 @@ class ConsumerProductFit:
     privacy_concern: float
     price_pressure: float
     price_context: ConsumerPriceContext | None = None
+    # When a panel gave this person's chance of buying, the intent formula starts
+    # from that answer and only later changes in belief move it.
+    intent_anchor: float | None = None
+    intent_baseline: float = 0.0
+    intent_gain: float = 1.0
 
 
 def consumer_product_fit(
@@ -31,13 +36,15 @@ def consumer_product_fit(
     *,
     seed: int,
     audit: RunAuditSink | None = None,
+    need_override: float | None = None,
+    reference_price_inr: float | None = None,
 ) -> ConsumerProductFit:
     taxonomy = resolve_product_taxonomy(
         product.category,
         " ".join((product.pitch, *product.features)),
     )
     need_assessment = assess_product_need(agent, product, taxonomy, seed=seed)
-    need = need_assessment.value
+    need = need_assessment.value if need_override is None else _clip01(need_override)
     idiosyncratic_need = need_assessment.components.get("idiosyncratic_need", 0.0)
 
     complexity_penalty = profile.complexity * (1.0 - 0.65 * agent.traits.technology_adoption)
@@ -77,6 +84,7 @@ def consumer_product_fit(
         category_family=profile.category_family,
         need=need,
         audit=audit,
+        reference_price_inr=reference_price_inr,
     )
 
     fit = ConsumerProductFit(
@@ -145,4 +153,4 @@ def consumer_product_fit(
 
 
 def _clip01(value: float) -> float:
-    return float(np.clip(value, 0.0, 1.0))
+    return max(0.0, min(1.0, float(value)))

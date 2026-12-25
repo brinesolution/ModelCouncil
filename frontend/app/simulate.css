@@ -1,0 +1,91 @@
+/* The page where a run is set up, and the steps shown while one is going. */
+
+.setupLayout { display: grid; grid-template-columns: minmax(0, 1fr) 372px; align-items: start; gap: 24px; min-height: 70vh; }
+.setupSections { display: grid; gap: 20px; }
+.setupSections:disabled { opacity: 0.6; }
+.setupSection { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 26px 28px 28px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.choicePair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+
+.modelCards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.modelCard { position: relative; display: grid; grid-template-rows: auto 1fr auto; gap: 10px; padding: 16px 18px; border: 1px solid var(--line-strong); border-radius: 12px; cursor: pointer; }
+.modelCard:hover { border-color: var(--ink); }
+.modelCard:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--sunken); }
+.modelCard:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.modelCard[data-blocked] { cursor: not-allowed; border-style: dashed; }
+.modelCard input { position: absolute; top: 18px; right: 16px; width: 18px; height: 18px; margin: 0; }
+.modelCardTop { display: grid; padding-right: 26px; }
+.modelCardTop strong { color: var(--ink); font-family: var(--display); font-size: 1.2rem; font-weight: 600; }
+.modelCardTop small { color: var(--muted); }
+.modelCardText { color: var(--text); font-size: 0.93rem; line-height: 1.45; }
+.modelState { display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 0.88rem; font-weight: 600; }
+.modelState i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); }
+.state-good i { background: var(--good); }
+.state-warn { color: var(--warn); }
+.state-warn i { background: var(--warn); }
+
+.modelList { display: grid; gap: 0; }
+.modelList label { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 2px; border-top: 1px solid var(--line); cursor: pointer; }
+.modelList input { width: 18px; height: 18px; margin: 0; flex: none; }
+.modelList label > span { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; }
+.modelList strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.modelList small { color: var(--muted); }
+.modelList em { margin-left: auto; color: var(--good); font-size: 0.88rem; font-style: normal; font-weight: 650; }
+
+.ageRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.ageRow .groupLabel { margin: 0; }
+.ageRow label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ageRow select { width: auto; min-width: 92px; }
+
+.tuning > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; cursor: pointer; list-style: none; }
+.tuning > summary::-webkit-details-marker { display: none; }
+.tuning > summary h2::before { content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 12px 3px 2px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.tuning[open] > summary h2::before { transform: rotate(45deg); }
+.tuning > summary span { color: var(--muted); }
+.tuning > .fieldGrid:first-of-type { margin-top: 20px; }
+.tuning > .tick, .tuning > .fieldGrid + .tick + .fieldGrid { margin-top: 20px; }
+details.setupSection { display: block; }
+
+.runPanel { position: sticky; top: 84px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.runPanelBody { display: grid; gap: 14px; padding: 18px 20px 22px; }
+.runPanelBody .button { width: 100%; }
+.runPanelWho { display: grid; }
+.runPanelWho strong { color: var(--ink); font-family: var(--display); font-size: 1.4rem; font-weight: 600; }
+.runPanelWho span { color: var(--muted); font-size: 0.92rem; }
+
+.runningBox { display: grid; gap: 14px; }
+.runningFoot { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.runningFoot .button { width: auto; }
+.runClock { color: var(--ink); font-size: 1.15rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.stageSteps { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.stageSteps li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 10px; align-items: center; min-height: 32px; color: var(--muted); font-size: 0.95rem; }
+.stageSteps li > i { width: 12px; height: 12px; border: 2px solid var(--line-strong); border-radius: 50%; }
+.stageSteps li[data-state="done"] { color: var(--text); }
+.stageSteps li[data-state="done"] > i { border-color: var(--good); background: var(--good); }
+.stageSteps li[data-state="now"] { color: var(--ink); font-weight: 650; }
+.stageSteps li[data-state="now"] > i { border-color: var(--ink); }
+.stageSteps small { margin-left: 8px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.stageSteps b { grid-column: 2; height: 4px; margin-bottom: 6px; overflow: hidden; border-radius: 2px; background: var(--line); }
+.stageSteps em { display: block; height: 100%; border-radius: 2px; background: var(--ink); transition: width 0.4s ease; }
+.stageSteps b[data-moving] em { width: 34%; animation: slide 1.5s ease-in-out infinite alternate; }
+@keyframes slide { from { transform: translateX(0); } to { transform: translateX(194%); } }
+
+.liveJob { display: grid; gap: 22px; justify-items: start; max-width: 720px; }
+.liveJob h1 { font-size: 1.9rem; }
+.liveJob > div, .liveJob > dl { width: 100%; }
+
+.dialog { width: min(560px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); color: var(--text); }
+.dialog::backdrop { background: rgba(8, 10, 13, 0.62); }
+.dialogBody { display: grid; gap: 16px; padding: 28px; }
+.dialog ul { display: grid; gap: 8px; margin: 0; padding-left: 20px; }
+.dialogActions { display: flex; justify-content: flex-end; gap: 10px; }
+
+@media (max-width: 1100px) {
+  .setupLayout { grid-template-columns: minmax(0, 1fr); }
+  .runPanel { position: static; }
+}
+
+@media (max-width: 760px) {
+  .setupSection { padding: 20px 16px 22px; }
+  .modelCards, .choicePair { grid-template-columns: minmax(0, 1fr); }
+}

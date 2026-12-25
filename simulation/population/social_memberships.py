@@ -7,8 +7,9 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from simulation.audit.logger import RunAuditSink
+from simulation.audit.logger import RunAuditSink, detail_sink
 from simulation.domain.agent import ConsumerAgent
+from simulation.population.calibration import NON_WORKING_OCCUPATIONS
 from simulation.domain.consumer_context import SocialMembershipContext
 
 
@@ -131,8 +132,11 @@ def assign_social_memberships(
     *,
     seed: int,
     audit: RunAuditSink | None = None,
+    places: tuple[int, ...] = (),
 ) -> None:
     """Assign persistent product-independent social memberships in-place.
+
+    ``places`` limits the city sizes used; people move to the nearest allowed one.
 
     Geographic identifiers are abstract synthetic structural cohorts, not real
     locations. Memberships describe represented contacts inside the simulated
@@ -159,6 +163,8 @@ def assign_social_memberships(
     geography: dict[int, tuple[str, str, int]] = {}
     for agent in agents:
         tier = _city_tier(agent, seed=seed)
+        if places and tier not in places:
+            tier = min(places, key=lambda allowed: (abs(allowed - tier), allowed))
         pool = tier_pools[tier]
         rng = np.random.default_rng(_stable_seed(seed, agent.agent_id, "city"))
         region_id, city_id = pool[int(rng.integers(0, len(pool)))]
@@ -199,7 +205,7 @@ def assign_social_memberships(
     workplace_by_agent: dict[int, str | None] = {agent.agent_id: None for agent in agents}
     workplace_buckets: dict[tuple[str, str], list[ConsumerAgent]] = defaultdict(list)
     for agent in agents:
-        if _is_student(agent):
+        if _is_student(agent) or _occupation_key(agent) in NON_WORKING_OCCUPATIONS:
             continue
         _, city_id, _ = geography[agent.agent_id]
         workplace_buckets[(city_id, _occupation_key(agent))].append(agent)
@@ -290,8 +296,9 @@ def assign_social_memberships(
                 "online_group_count": online_groups,
             },
         )
-        for agent in agents:
-            audit.emit(
+        detail = detail_sink(audit)
+        for agent in agents if detail is not None else ():
+            detail.emit(
                 "population.agent_social_memberships",
                 {
                     "agent_id": agent.agent_id,

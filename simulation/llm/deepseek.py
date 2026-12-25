@@ -11,6 +11,7 @@ from simulation.audit.redaction import redact_sensitive_strings
 from simulation.llm.base import (
     LLMJsonResponse,
     LLMUsage,
+    LoopBoundHttpClient,
     ProviderAuditContext,
     emit_provider_event,
 )
@@ -35,6 +36,10 @@ class DeepSeekProvider:
         self.thinking = thinking
         self.timeout_seconds = timeout_seconds
         self.transport = transport
+        self._http = LoopBoundHttpClient(timeout_seconds=timeout_seconds, transport=transport)
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
 
     async def generate_json(
         self,
@@ -43,6 +48,7 @@ class DeepSeekProvider:
         user_prompt: str,
         max_tokens: int = 700,
         json_schema: dict[str, Any] | None = None,
+        temperature: float | None = None,
         audit: RunAuditSink | None = None,
         audit_context: ProviderAuditContext | None = None,
     ) -> LLMJsonResponse:
@@ -56,7 +62,7 @@ class DeepSeekProvider:
             "thinking": {"type": self.thinking},
             "response_format": {"type": "json_object"},
             "max_tokens": max_tokens,
-            "temperature": 0.65,
+            "temperature": 0.65 if temperature is None else temperature,
         }
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -82,11 +88,7 @@ class DeepSeekProvider:
         started = time.perf_counter()
         response: httpx.Response | None = None
         try:
-            async with httpx.AsyncClient(
-                timeout=self.timeout_seconds,
-                transport=self.transport,
-            ) as client:
-                response = await client.post(endpoint, headers=headers, json=payload)
+            response = await self._http.client().post(endpoint, headers=headers, json=payload)
             latency_ms = (time.perf_counter() - started) * 1000
             response.raise_for_status()
             body = response.json()

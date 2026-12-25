@@ -3,6 +3,8 @@
 **Status:** Accepted / implemented locally  
 **Date:** 2026-08-18
 
+> Changed in part by [ADR-016](ADR-016-model-judged-products-and-launch-market.md): a language model may read the product instead. These rules are used when no model is.
+
 ## Context
 
 The 50-run ModelCouncil diagnostic campaign showed that product sensitivity existed, but several incorrect outcomes originated before social simulation began. The previous semantic parser classified a product from one concatenated string containing category, pitch, and features. Incidental pitch words such as `app`, `subscription`, `security`, or `study` could therefore change the category family even when the explicit product category was unchanged. Because category family also selected consumer affinity and price references, this contaminated downstream need, price, beliefs, opinion, and purchase intent.
