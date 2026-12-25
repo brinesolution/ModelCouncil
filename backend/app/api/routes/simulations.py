@@ -119,7 +119,7 @@ def cancel_run(run_id: str) -> None:
 
 async def _require_chosen_model(request: SimulationPreviewRequest) -> None:
     """Refuse a run whose chosen model is missing instead of quietly using fixed rules."""
-    if request.model_source not in {ModelSource.deepseek, ModelSource.ollama}:
+    if request.model_source in {ModelSource.auto, ModelSource.rules}:
         return
     settings = get_settings()
     chosen = chosen_model(request, settings)

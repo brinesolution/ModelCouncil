@@ -23,6 +23,10 @@ test("the first choice is online, then local, then fixed rules", () => {
   assert.deepEqual(firstChoice(catalog()), { source: "deepseek", modelId: "best" });
   assert.deepEqual(firstChoice(catalog({ credit_usd: 0.01 })), { source: "ollama", modelId: "best" });
   assert.deepEqual(firstChoice(catalog({ available: false }, { models: [] })), { source: "rules", modelId: null });
+  const added = (ollama) => ({ providers: [provider("deepseek", { credit_usd: 0 }), provider("ollama", ollama), provider("gemini")] });
+  assert.equal(firstChoice(added({})).source, "ollama");
+  assert.equal(firstChoice(added({ available: false })).source, "gemini");
+  assert.deepEqual(readChoice('{"source":"custom","modelId":"best"}'), { source: "custom", modelId: "best" });
   assert.equal(outOfCredit(provider("deepseek", { credit_usd: 0 })), true);
   assert.equal(outOfCredit(provider("deepseek")), false);
 });
@@ -54,6 +58,7 @@ test("results say who answered", () => {
   assert.equal(whoAnswered("rules", null, null), "Fixed rules, no AI");
   assert.equal(whoAnswered("llm", "ollama", "qwen3:8b"), "qwen3:8b on this computer");
   assert.equal(whoAnswered("llm", "deepseek", "deepseek-v4-flash"), "DeepSeek (deepseek-v4-flash)");
+  assert.equal(whoAnswered("llm", "gemini", "gemini-3.5-flash-lite"), "Google Gemini (gemini-3.5-flash-lite)");
 });
 
 test("default settings are ready to run and ask everybody", () => {

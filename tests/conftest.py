@@ -9,6 +9,7 @@ import os
 import pytest
 
 os.environ["DEEPSEEK_LIVE_ENABLED"] = "false"
+os.environ["ADDED_PROVIDERS_ENABLED"] = "false"
 os.environ["MODEL_COUNCIL_EVALUATION_MODE"] = "rules"
 # Repeated runs use worker processes; tests that need them turn them on.
 os.environ["MODEL_COUNCIL_UNCERTAINTY_RUNS"] = "0"

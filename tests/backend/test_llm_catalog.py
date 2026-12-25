@@ -52,7 +52,7 @@ async def test_catalog_returns_configured_deepseek_and_populated_ollama():
     )
 
     by_id = {provider.id: provider for provider in catalog.providers}
-    assert set(by_id) == {"deepseek", "ollama"}
+    assert set(by_id) == {"deepseek", "ollama", "gemini", "custom"}
     assert by_id["deepseek"].available is True
     assert [model.id for model in by_id["deepseek"].models] == ["deepseek-v4-flash"]
     assert by_id["ollama"].available is True

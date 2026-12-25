@@ -3,7 +3,7 @@
 import { DIALOGUE, TIMING } from "@/lib/labels";
 import { rangeText, rupees, sharePercent } from "@/lib/launch-format";
 import { peopleRows, toCsv } from "@/lib/launch-stats";
-import { durationText, whoAnswered } from "@/lib/model-choice";
+import { ADDED_COST, durationText, whoAnswered } from "@/lib/model-choice";
 import type { SimulationRunResponse } from "@/types/results";
 
 function fileName(product: string, what: string): string {
@@ -39,7 +39,7 @@ export function RunDetails({ result, dayOf }: { result: SimulationRunResponse; d
     if (evaluation.typical_price_inr) rows.push(["Price of similar products", `About ${rupees(evaluation.typical_price_inr)}, by the model's own estimate`]);
     if (evaluation.target_groups.length) rows.push(["Seen as made for", evaluation.target_groups.join(", ")]);
     rows.push(["Time to answer", evaluation.from_saved_replies ? "None, this seed's saved answers were used again" : durationText(evaluation.elapsed_ms / 1000)]);
-    rows.push(["Cost", evaluation.provider === "ollama" ? "Free, on this computer" : `About $${cost.toFixed(3)}`]);
+    rows.push(["Cost", evaluation.provider === "ollama" ? "Free, on this computer" : ADDED_COST[evaluation.provider ?? ""] ?? `About $${cost.toFixed(3)}`]);
   }
   rows.push(["Conversations", `${result.summary.conversation_count.toLocaleString("en-US")}, ${wrote.toLocaleString("en-US")} written out by the AI`]);
   if (byModel) rows.push(["Written out", DIALOGUE[result.dialogue_mode] ?? result.dialogue_mode]);

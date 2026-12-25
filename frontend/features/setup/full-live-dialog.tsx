@@ -3,9 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { ModelChoice } from "@/lib/model-choice";
+import type { ModelSource } from "@/types/simulation";
 
 const MANY_CALLS = 5_000;
 const PHRASE = "FULL LIVE";
+/** What it means for services that people add with their own key. */
+const ADDED: Partial<Record<ModelSource, string>> = {
+  gemini: "A free Google key allows only a few hundred calls a day, and the rest keep simple wording. Your pitch is sent to Google, which may read it on a free key.",
+  custom: "Your plan with this service decides the price and the limits. Your pitch is sent to it.",
+};
 
 /** Asks before a run that writes out every conversation, because it can cost money or hours. */
 export function FullLiveDialog({
@@ -47,7 +53,7 @@ export function FullLiveDialog({
           <li>
             {local
               ? "It runs on this computer and costs nothing, but it can take hours and keeps the graphics card busy."
-              : "DeepSeek charges for every call, and there is no limit on the total. Your pitch is sent to DeepSeek."}
+              : ADDED[choice.source] ?? "DeepSeek charges for every call, and there is no limit on the total. Your pitch is sent to DeepSeek."}
           </li>
           <li>Only the wording changes. The numbers are the same as in a normal run.</li>
           <li>You can stop it at any time, but a stopped run has no results page.</li>

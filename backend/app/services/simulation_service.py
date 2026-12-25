@@ -73,6 +73,7 @@ from simulation.product.knowledge import ProductKnowledge
 from simulation.product.pricing import BillingCadence
 from simulation.audit.logger import RunAuditSink
 from backend.app.services import run_progress
+from backend.app.services.added_providers import ADDED, WRITING_LIMITS
 from backend.app.services.evaluation_service import (
     RepeatRuns,
     calibration_path,
@@ -137,32 +138,37 @@ async def run_simulation(request: SimulationPreviewRequest) -> SimulationRunResp
         writer = choose_evaluator(request, settings)
         provider = writer.provider if writer is not None else None
         local = writer is not None and writer.provider_id == "ollama"
+        limits = {
+            "concurrency": (
+                settings.ollama_full_live_concurrency
+                if local
+                else settings.deepseek_render_concurrency
+            ),
+            "max_live_requests": (
+                settings.ollama_max_live_requests_per_run
+                if local
+                else settings.deepseek_max_live_requests_per_run
+            ),
+            "cache_prime_requests": 0 if local else settings.deepseek_cache_prime_requests,
+            "pricing": DialoguePricing(0.0, 0.0, 0.0)
+            if local
+            else DialoguePricing(
+                cache_hit_usd_per_million=settings.deepseek_cache_hit_usd_per_million,
+                cache_miss_usd_per_million=settings.deepseek_cache_miss_usd_per_million,
+                output_usd_per_million=settings.deepseek_output_usd_per_million,
+            ),
+        }
+        if writer is not None and writer.provider_id in ADDED:
+            limits = WRITING_LIMITS
         try:
             writing = render_conversation_ledger(
                 entries=result.conversations,
                 dialogue_mode=request.dialogue_mode.value,
                 provider=provider,
-                concurrency=(
-                    settings.ollama_full_live_concurrency
-                    if local
-                    else settings.deepseek_render_concurrency
-                ),
                 product_context=ProductLanguageContext.from_product(product),
-                max_live_requests=(
-                    settings.ollama_max_live_requests_per_run
-                    if local
-                    else settings.deepseek_max_live_requests_per_run
-                ),
-                cache_prime_requests=0 if local else settings.deepseek_cache_prime_requests,
                 language_source=writer.provider_id if writer is not None else "deepseek",
-                pricing=DialoguePricing(0.0, 0.0, 0.0)
-                if local
-                else DialoguePricing(
-                    cache_hit_usd_per_million=settings.deepseek_cache_hit_usd_per_million,
-                    cache_miss_usd_per_million=settings.deepseek_cache_miss_usd_per_million,
-                    output_usd_per_million=settings.deepseek_output_usd_per_million,
-                ),
                 audit=audit,
+                **limits,
             )
             (rendered_entries, dialogue_stats), extras = await _together(
                 writing, repeats, result, progress

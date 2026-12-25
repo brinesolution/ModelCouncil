@@ -8,6 +8,8 @@ import type { ModelSource } from "@/types/simulation";
 
 const CARDS: { source: ModelSource; name: string; where: string; text: string }[] = [
   { source: "deepseek", name: "DeepSeek", where: "Online", text: "Sharpest answers and the fastest. Costs about one US cent a run." },
+  { source: "gemini", name: "Google Gemini", where: "Online", text: "Works with a free Google key, within daily limits. Google may read what you send on a free key." },
+  { source: "custom", name: "Another service", where: "Online", text: "Use your own key for a service such as Groq, OpenRouter or OpenAI. Its prices and limits apply." },
   { source: "ollama", name: "Ollama", where: "On this computer", text: "Free, private and works offline. Slower, and less precise about who would buy." },
   { source: "rules", name: "No AI", where: "Fixed rules", text: "Instant, but it only matches keywords. Use it to try the page, not to judge a product." },
 ];

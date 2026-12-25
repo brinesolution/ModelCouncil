@@ -15,6 +15,12 @@ from backend.app.schemas.simulation import (
     ModelSource,
     SimulationPreviewRequest,
 )
+from backend.app.services.added_providers import (
+    ADDED,
+    added_model,
+    added_panel,
+    build_added_provider,
+)
 from backend.app.services.run_progress import RunCancelled, RunProgress
 from simulation.analytics.uncertainty import (
     UncertaintyResult,
@@ -134,6 +140,8 @@ def chosen_model(
         return None
     if source == ModelSource.ollama:
         return "ollama", request.model_id or settings.ollama_evaluation_model
+    if source in ADDED:
+        return source, added_model(source, settings)
     return "deepseek", settings.deepseek_model
 
 
@@ -162,6 +170,17 @@ def choose_evaluator(request: SimulationPreviewRequest, settings: Settings) -> E
                 local=True,
                 price_test_people=LOCAL_PRICE_TEST_PEOPLE if price_test else 0,
             ),
+        )
+
+    if provider_id in ADDED:
+        added = build_added_provider(provider_id, settings)
+        if added is None:
+            return None
+        return Evaluator(
+            provider=added,
+            provider_id=provider_id,
+            model_id=model_id,
+            settings=added_panel(request.respondents, price_test),
         )
 
     api_key = resolve_deepseek_api_key(settings)

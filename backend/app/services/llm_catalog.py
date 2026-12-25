@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 import httpx
 
 from backend.app.core.config import Settings, resolve_deepseek_api_key
+from backend.app.services.added_providers import ADDED, LABELS, added_model, added_problem
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +202,24 @@ async def warm_ollama_model(
         response.raise_for_status()
 
 
+async def _added_descriptor(
+    provider_id: str, settings: Settings, *, transport: httpx.AsyncBaseTransport | None
+) -> LLMProviderDescriptor:
+    problem = await added_problem(provider_id, settings, transport=transport)
+    model = added_model(provider_id, settings)
+    return LLMProviderDescriptor(
+        id=provider_id,
+        label=LABELS[provider_id],
+        kind="cloud",
+        available=problem is None,
+        reachable=problem is None,
+        status_message=problem or "Ready",
+        models=()
+        if problem
+        else (LLMModelDescriptor(id=model, label=model, recommended=True),),
+    )
+
+
 async def discover_llm_provider(
     provider_id: str,
     settings: Settings,
@@ -217,6 +236,8 @@ async def discover_llm_provider(
         return _deepseek_descriptor(settings, resolved_key)
     if provider_id == "ollama":
         return await _ollama_descriptor(settings, transport=transport)
+    if provider_id in ADDED:
+        return await _added_descriptor(provider_id, settings, transport=transport)
     return None
 
 
@@ -232,11 +253,13 @@ async def discover_llm_providers(
         else deepseek_api_key
     )
     deepseek = _deepseek_descriptor(settings, resolved_key)
-    if not deepseek.available:
-        ollama = await _ollama_descriptor(settings, transport=transport)
-        return LLMProviderCatalog(providers=(deepseek, ollama))
-    credit, ollama = await asyncio.gather(
-        _deepseek_credit(settings, resolved_key, transport=transport),
+    others = (
         _ollama_descriptor(settings, transport=transport),
+        *(_added_descriptor(name, settings, transport=transport) for name in ADDED),
     )
-    return LLMProviderCatalog(providers=(replace(deepseek, credit_usd=credit), ollama))
+    if not deepseek.available:
+        return LLMProviderCatalog(providers=(deepseek, *await asyncio.gather(*others)))
+    credit, *found = await asyncio.gather(
+        _deepseek_credit(settings, resolved_key, transport=transport), *others
+    )
+    return LLMProviderCatalog(providers=(replace(deepseek, credit_usd=credit), *found))

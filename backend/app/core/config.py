@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -55,7 +56,7 @@ class Settings(BaseSettings):
 
     # Who reads the product and answers for the consumers. "auto" uses DeepSeek when
     # live calls are on, "ollama" uses the local model, "rules" uses no model.
-    evaluation_mode: Literal["auto", "deepseek", "ollama", "rules"] = Field(
+    evaluation_mode: Literal["auto", "deepseek", "ollama", "gemini", "custom", "rules"] = Field(
         default="auto", alias="MODEL_COUNCIL_EVALUATION_MODE"
     )
     panel_size: int = Field(default=400, ge=16, le=5000, alias="MODEL_COUNCIL_PANEL_SIZE")
@@ -83,6 +84,21 @@ class Settings(BaseSettings):
     )
     ollama_num_ctx: int = Field(
         default=4096, ge=512, le=32768, alias="OLLAMA_NUM_CTX"
+    )
+
+    # Services that people add their own key for. Without a key they stay switched off.
+    added_providers_enabled: bool = Field(default=True, alias="ADDED_PROVIDERS_ENABLED")
+    gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
+    gemini_model: str = Field(default="gemini-3.5-flash-lite", alias="GEMINI_MODEL")
+    # What Google allows on a free key.
+    gemini_requests_per_minute: int = Field(
+        default=15, ge=1, le=10000, alias="GEMINI_REQUESTS_PER_MINUTE"
+    )
+    custom_api_key: str = Field(default="", alias="CUSTOM_API_KEY")
+    custom_api_url: str = Field(default="", alias="CUSTOM_API_URL")
+    custom_api_model: str = Field(default="", alias="CUSTOM_API_MODEL")
+    custom_api_requests_per_minute: int = Field(
+        default=15, ge=1, le=10000, alias="CUSTOM_API_REQUESTS_PER_MINUTE"
     )
 
     @property
@@ -125,6 +141,49 @@ def resolve_deepseek_api_key(
         if isinstance(project_key, str) and project_key.strip():
             return project_key.strip()
     return settings.deepseek_api_key.strip()
+
+
+def resolve_gemini_api_key(settings: Settings, *, env_file: Path = PROJECT_ROOT / ".env") -> str:
+    """Read from the file each time, so a new key works without a restart."""
+    if not settings.added_providers_enabled:
+        return ""
+    return _from_file("GEMINI_API_KEY", env_file) or settings.gemini_api_key.strip()
+
+
+@dataclass(frozen=True, slots=True)
+class CustomService:
+    """Any online service that accepts requests in the OpenAI format."""
+
+    api_key: str
+    url: str
+    model: str
+
+    @property
+    def missing(self) -> list[str]:
+        values = {
+            "CUSTOM_API_KEY": self.api_key,
+            "CUSTOM_API_URL": self.url,
+            "CUSTOM_API_MODEL": self.model,
+        }
+        return [name for name, value in values.items() if not value]
+
+
+def resolve_custom_service(
+    settings: Settings, *, env_file: Path = PROJECT_ROOT / ".env"
+) -> CustomService:
+    if not settings.added_providers_enabled:
+        return CustomService("", "", "")
+    return CustomService(
+        api_key=_from_file("CUSTOM_API_KEY", env_file) or settings.custom_api_key.strip(),
+        url=_from_file("CUSTOM_API_URL", env_file) or settings.custom_api_url.strip(),
+        model=_from_file("CUSTOM_API_MODEL", env_file) or settings.custom_api_model.strip(),
+    )
+
+
+def _from_file(name: str, env_file: Path) -> str:
+    if not env_file.exists():
+        return ""
+    return (dotenv_values(env_file).get(name) or "").strip()
 
 
 @lru_cache
