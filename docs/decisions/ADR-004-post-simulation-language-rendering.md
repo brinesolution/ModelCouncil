@@ -3,6 +3,8 @@
 **Status:** Accepted locally for Phase 2  
 **Date:** 2026-08-17
 
+> Changed in part by [ADR-016](ADR-016-model-judged-products-and-launch-market.md): a model may now set each consumer's starting point. The rounds themselves still never call a model.
+
 ## Context
 
 ModelCouncil needs visible natural-language conversations while preserving deterministic/reproducible social-state transitions. Calling an external LLM inside the round update loop would make simulation behavior vulnerable to provider latency, failure, nondeterministic wording, and API availability. It would also make state debugging and replay much harder.

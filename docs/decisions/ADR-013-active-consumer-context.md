@@ -3,6 +3,8 @@
 **Status:** Accepted / implemented locally  
 **Date:** 2026-08-18
 
+> Changed in part by [ADR-016](ADR-016-model-judged-products-and-launch-market.md): age, work, children, income and spending are planned together before the traits are sampled.
+
 ## Context
 
 The 50-run ModelCouncil diagnostic showed that the Excel trait catalog was materially richer than the active numerical consumer. Population generation sampled only a subset of the available workbooks, demographic age ranges did not control generated age, five catalog categories were effectively inert, and generic `product_need` dominated need across unrelated products. In the controlled same-population test, average pairwise need correlation across unrelated categories was about 0.79. Students were not meaningfully more likely to need tutoring and business/technology workers were not meaningfully more likely to need B2B productivity software.
