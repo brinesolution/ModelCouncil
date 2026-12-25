@@ -1,4 +1,10 @@
-import type { DialogueMode, PopulationMode, SimulationPreviewResponse } from "@/types/simulation";
+import type {
+  AdvertTiming,
+  DialogueMode,
+  PopulationMode,
+  Rival,
+  SimulationPreset,
+} from "@/types/simulation";
 
 export interface SimulationTimelinePoint {
   round: number;
@@ -8,6 +14,8 @@ export interface SimulationTimelinePoint {
   neutral_share: number;
   negative_share: number;
   conversation_count: number;
+  aware_share?: number;
+  buyer_share?: number;
 }
 
 export interface SimulationNetworkNode {
@@ -61,6 +69,9 @@ export interface SimulationAgentProfile {
   age: number;
   occupation: string;
   income_score: number;
+  monthly_income_inr?: number | null;
+  household_spend_per_person_inr?: number | null;
+  youngest_child_age?: number | null;
   primary_language: string;
   locale: string;
   archetype_key: string;
@@ -108,6 +119,8 @@ export interface SimulationReplayAgentState {
   opinion: number;
   purchase_intent: number;
   confidence: number;
+  aware?: boolean;
+  adopted?: boolean;
 }
 
 export interface SimulationReplayConversation {
@@ -195,6 +208,182 @@ export interface SimulationNetworkMetrics {
   online_membership_share: number;
 }
 
+export interface ProductClaim {
+  text: string;
+  topic: string;
+  valence: number;
+  stated: boolean;
+  heard_share: number;
+  times_repeated: number;
+}
+
+export interface ProductEvaluation {
+  /** "llm" when a model judged the product, "rules" when none was available. */
+  source: string;
+  provider: string | null;
+  model: string | null;
+  note: string | null;
+  direct_consumers: number;
+  matched_consumers: number;
+  calls: number;
+  failed_calls: number;
+  elapsed_ms: number;
+  estimated_cost_usd: number;
+  from_saved_replies: boolean;
+  product_summary: string | null;
+  price_inr: number | null;
+  typical_price_inr: number | null;
+  target_groups: string[];
+  claims: ProductClaim[];
+}
+
+export interface MarketOutcome {
+  window_days: number;
+  aware_from_advertising: number;
+  aware_from_people: number;
+  review_count: number;
+  average_review_stars: number | null;
+  /** Missing in runs saved before these were counted. */
+  cancelled_count?: number;
+  monthly?: boolean;
+  advert_timing?: AdvertTiming;
+}
+
+export interface OutcomeRange {
+  low: number;
+  middle: number;
+  high: number;
+}
+
+export interface OutcomeRanges {
+  runs: number;
+  intent: OutcomeRange;
+  aware: OutcomeRange;
+  buyers: OutcomeRange;
+}
+
+export interface ConsumerSegment {
+  dimension: string;
+  label: string;
+  size: number;
+  mean_intent: number;
+  intent_low: number;
+  intent_high: number;
+  aware_share: number;
+  buyer_share: number;
+  main_reason: string | null;
+  small_sample: boolean;
+  /** Separate answers behind the group, and whether it clearly differs from the rest. */
+  answers?: number;
+  difference?: "above" | "below" | null;
+}
+
+/** Share of the differences between people that a trait explains. */
+export interface DriverShare {
+  name: string;
+  share: number;
+}
+
+export interface PricePoint {
+  price: number;
+  /** Buyers compared with the current price, which is 1. */
+  index: number;
+  index_low: number;
+  index_high: number;
+  intent: number;
+  revenue_per_1000: number;
+  /** How often this price earned the most when the answers were drawn again. */
+  best_share: number;
+  current: boolean;
+}
+
+export interface PriceCurve {
+  people: number;
+  points: PricePoint[];
+}
+
+export type ScenarioKey =
+  | "no_talk"
+  | "more_talk"
+  | "fewer_adverts"
+  | "more_adverts"
+  | "no_reviews"
+  | "cheaper"
+  | "dearer";
+
+export interface Scenario {
+  key: ScenarioKey;
+  buyers: number;
+  aware: number;
+  change: number;
+  change_low: number;
+  change_high: number;
+}
+
+export interface WhatIf {
+  people: number;
+  repeats: number;
+  base_buyers: number;
+  base_aware: number;
+  scenarios: Scenario[];
+}
+
+export interface AudienceView {
+  description: string[];
+  /** About how much of all Indian adults the group is. */
+  adult_share: number;
+}
+
+export interface ReasonGroup {
+  driver: string;
+  leaning: "for" | "against";
+  share: number;
+  mean_intent: number;
+  quotes: string[];
+}
+
+export interface Grouping {
+  name: string;
+  labels: string[];
+  codes: number[];
+}
+
+/** Who the people are, before anything happens to them. */
+export interface Census {
+  ages: number[];
+  occupations: string[];
+  occupation_codes: number[];
+  child_ages: (number | null)[];
+  groupings: Grouping[];
+  towns: number[];
+}
+
+export interface PopulationPreview extends Census {
+  size: number;
+  adult_share: number;
+}
+
+/** Everybody in the run, one list per field. People are referred to by position. */
+export interface PeopleData extends Census {
+  ids: number[];
+  /** Chance of buying at the end, and before the launch. */
+  intents: number[];
+  first_intents?: number[];
+  /** People who answered one by one, and people who bought and then cancelled. */
+  asked?: number[];
+  cancelled?: number[];
+  heard_round: (number | null)[];
+  /** Position of the person who told them, or -1 for an advert. */
+  heard_from: (number | null)[];
+  bought_round: (number | null)[];
+  satisfied: (boolean | null)[];
+  reasons: string[];
+  reason_codes: (number | null)[];
+  quotes: Record<string, string>;
+  /** One list per round: position pairs of the people who talked, flattened. */
+  talks: number[][];
+}
+
 export interface SimulationRunResponse {
   synthetic: true;
   status: string;
@@ -207,13 +396,15 @@ export interface SimulationRunResponse {
   llm_model: string | null;
   rounds: number;
   seed: number;
-  preset: SimulationPreviewResponse["preset"];
+  preset: SimulationPreset;
   summary: {
     population_size: number;
     conversation_count: number;
     final_mean_opinion: number;
     final_mean_purchase_intent: number;
     base_k: number;
+    final_aware_share?: number;
+    final_buyer_share?: number;
   };
   timeline: SimulationTimelinePoint[];
   network: {
@@ -226,4 +417,16 @@ export interface SimulationRunResponse {
   analytics: DashboardAnalytics;
   replay: SimulationReplayCheckpoint[];
   trait_source: string;
+  // Missing in results that a browser tab saved before these existed.
+  evaluation?: ProductEvaluation | null;
+  market?: MarketOutcome | null;
+  ranges?: OutcomeRanges | null;
+  segments?: ConsumerSegment[];
+  reasons?: ReasonGroup[];
+  people?: PeopleData | null;
+  drivers?: DriverShare[];
+  price_curve?: PriceCurve | null;
+  what_if?: WhatIf | null;
+  audience?: AudienceView | null;
+  rival?: Rival | null;
 }

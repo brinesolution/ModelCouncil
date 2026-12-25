@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 
-import { FullLiveProgress } from "@/features/simulation/full-live-progress";
+import { FullLiveProgress } from "@/features/full-live/progress";
 
 export default function FullLiveJobPage() {
   const params = useParams<{ jobId: string }>();

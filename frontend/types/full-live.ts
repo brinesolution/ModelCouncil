@@ -1,4 +1,4 @@
-import type { SimulationPreviewRequest } from "@/types/simulation";
+import type { RunStage, SimulationRequest } from "@/types/simulation";
 
 export type FullLiveJobStatus =
   | "queued"
@@ -9,7 +9,7 @@ export type FullLiveJobStatus =
   | "completed"
   | "failed";
 
-export interface FullLiveSimulationRequest extends SimulationPreviewRequest {
+export interface FullLiveSimulationRequest extends SimulationRequest {
   dialogue_mode: "full_live";
   full_live_confirmed: true;
   llm_provider: string;
@@ -29,6 +29,7 @@ export interface FullLiveStatusResponse {
   status: FullLiveJobStatus;
   product_name: string;
   population_mode: string;
+  population_size: number;
   rounds: number;
   seed: number;
   estimated_upper_bound_conversations: number;
@@ -51,4 +52,7 @@ export interface FullLiveStatusResponse {
   provider_model: string | null;
   error_message: string | null;
   cancel_requested: boolean;
+  stage: RunStage | null;
+  stage_done: number;
+  stage_total: number;
 }

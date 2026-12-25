@@ -15,6 +15,7 @@ if (-not (Test-Path "$Root\frontend\node_modules")) {
 Push-Location "$Root\frontend"
 try {
     & npm.cmd run lint
+    & npm.cmd test
     & npm.cmd run build
 }
 finally {

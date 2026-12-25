@@ -1,20 +1,17 @@
-import { LedStatus } from "@/components/industrial/led-status";
-import { ProductPitchForm } from "@/components/product-pitch-form";
+import type { Metadata } from "next";
+
+import { SetupForm } from "@/features/setup/setup-form";
+
+export const metadata: Metadata = { title: "New simulation | ModelCouncil" };
 
 export default function SimulatePage() {
   return (
     <div className="page">
-      <section className="simPageIntro">
-        <div>
-          <span className="techLabel">Simulation control / product input</span>
-          <h1>Configure the consumer council.</h1>
-          <p>
-            Start with a product pitch and a reproducible population profile. Images, screenshots, PDFs, and document extraction will later feed the same normalized product knowledge layer rather than bypassing the simulation model.
-          </p>
-        </div>
-        <LedStatus label="Engine ready" tone="green" />
-      </section>
-      <ProductPitchForm />
+      <header className="pageIntro">
+        <h1>Put your product in front of people</h1>
+        <p>Describe it, choose who sees it, and watch simulated people hear about it, talk and decide.</p>
+      </header>
+      <SetupForm />
     </div>
   );
 }
