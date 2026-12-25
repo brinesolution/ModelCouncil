@@ -34,9 +34,9 @@ export function outOfCredit(provider: LlmProviderDescriptor | undefined): boolea
   return provider?.credit_usd != null && provider.credit_usd <= 0;
 }
 
-/** Online first, then this computer, then fixed rules. */
+/** DeepSeek, then this computer, then a service with its own key, then fixed rules. */
 export function firstChoice(catalog: LlmProviderCatalog): ModelChoice {
-  for (const source of ["deepseek", "ollama"] as const) {
+  for (const source of ["deepseek", "ollama", "gemini", "custom"] as const) {
     const provider = providerFor(catalog, source);
     if (usable(provider) && !(provider.credit_usd != null && provider.credit_usd < LOW_CREDIT_USD)) {
       return { source, modelId: bestModel(provider)!.id };
@@ -58,7 +58,7 @@ export function settleChoice(catalog: LlmProviderCatalog, remembered: ModelChoic
 export function readChoice(raw: string | null): ModelChoice | null {
   try {
     const value = JSON.parse(raw ?? "null") as ModelChoice | null;
-    if (!value || !["deepseek", "ollama", "rules"].includes(value.source)) return null;
+    if (!value || !["deepseek", "gemini", "custom", "ollama", "rules"].includes(value.source)) return null;
     return { source: value.source, modelId: typeof value.modelId === "string" ? value.modelId : null };
   } catch {
     return null;
@@ -113,9 +113,14 @@ export function modelNote(modelId: string): string | null {
   return MODEL_NOTES.find(([prefix]) => modelId.startsWith(prefix))?.[1] ?? null;
 }
 
+/** The project does not know the prices of services that people add with their own key. */
+export const ADDED_COST: Record<string, string> = { gemini: "Free on a free Google key", custom: "Set by your plan with the service" };
+
+const ONLINE_NAMES: Record<string, string> = { deepseek: "DeepSeek", gemini: "Google Gemini", custom: "Another service" };
+
 /** "DeepSeek", "qwen3:8b on this computer", "Fixed rules" */
 export function whoAnswered(source: string, provider: string | null, model: string | null): string {
   if (source !== "llm") return "Fixed rules, no AI";
   if (provider === "ollama") return `${model ?? "Ollama"} on this computer`;
-  return `${provider === "deepseek" ? "DeepSeek" : provider ?? "AI model"}${model ? ` (${model})` : ""}`;
+  return `${ONLINE_NAMES[provider ?? ""] ?? provider ?? "AI model"}${model ? ` (${model})` : ""}`;
 }

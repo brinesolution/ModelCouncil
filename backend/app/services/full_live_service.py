@@ -10,6 +10,7 @@ from backend.app.services.full_live_jobs import (
     FullLiveJobStatus,
     full_live_job_manager,
 )
+from backend.app.services.added_providers import ADDED
 from backend.app.services.llm_provider_factory import (
     LLMProviderResolutionError,
     ResolvedLLMProvider,
@@ -137,7 +138,11 @@ async def _run_full_live_job(
             provider=resolved.provider,
             product_context=ProductLanguageContext.from_product(product),
             concurrency=resolved.concurrency,
-            cache_prime_requests=settings.deepseek_cache_prime_requests,
+            cache_prime_requests=(
+                0
+                if resolved.provider_id in ADDED
+                else settings.deepseek_cache_prime_requests
+            ),
             language_source=resolved.provider_id,
             pricing=resolved.pricing,
             on_progress=lambda progress: manager.update_progress(job_id, progress),

@@ -5,6 +5,12 @@ from dataclasses import dataclass
 import httpx
 
 from backend.app.core.config import Settings, resolve_deepseek_api_key
+from backend.app.services.added_providers import (
+    ADDED,
+    CONCURRENCY,
+    NO_PRICES,
+    build_added_provider,
+)
 from backend.app.services.llm_catalog import (
     LLMProviderCatalog,
     discover_llm_provider,
@@ -113,6 +119,21 @@ async def resolve_llm_provider(
                 cache_miss_usd_per_million=0.0,
                 output_usd_per_million=0.0,
             ),
+            cache_telemetry_available=False,
+        )
+
+    if provider_id in ADDED:
+        added = build_added_provider(provider_id, settings, transport=transport)
+        if added is None:
+            raise LLMProviderResolutionError(f"{descriptor.label} is not set up.")
+        return ResolvedLLMProvider(
+            provider_id=provider_id,
+            model_id=model_id,
+            label=descriptor.label,
+            kind=descriptor.kind,
+            provider=added,
+            concurrency=CONCURRENCY,
+            pricing=NO_PRICES,
             cache_telemetry_available=False,
         )
 

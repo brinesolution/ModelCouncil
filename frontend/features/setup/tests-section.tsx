@@ -4,9 +4,12 @@ import { Choice, Field, Tick } from "@/components/fields";
 import type { SettingsProps } from "@/features/setup/product-section";
 import type { ModelSource } from "@/types/simulation";
 
+/** How many people the server asks when the field is left empty. */
+const AUTOMATIC: Partial<Record<ModelSource, number>> = { gemini: 160, custom: 160, ollama: 48 };
+
 export function TestsSection({ settings, change, errorFor, source }: SettingsProps & { source: ModelSource }) {
   const byModel = source !== "rules";
-  const automatic = source === "ollama" ? 48 : 400;
+  const automatic = AUTOMATIC[source] ?? 400;
   return (
     <section className="setupSection" aria-labelledby="tests-title">
       <div className="sectionTop">

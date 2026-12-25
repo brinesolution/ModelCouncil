@@ -1,7 +1,7 @@
 export type PopulationMode = "small" | "standard" | "large";
 export type DialogueMode = "economy" | "balanced" | "full" | "full_live";
 export type BillingCadence = "auto" | "one_time" | "monthly" | "yearly";
-export type ModelSource = "deepseek" | "ollama" | "rules";
+export type ModelSource = "deepseek" | "gemini" | "custom" | "ollama" | "rules";
 export type AdvertTiming = "steady" | "burst" | "build";
 export type WordOfMouth = "quiet" | "normal" | "lively";
 

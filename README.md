@@ -719,6 +719,26 @@ Start and manage Ollama separately. ModelCouncil finds the installed models thro
 
 Other models work too, but were not compared. See [ADR-017](docs/decisions/ADR-017-choosing-the-model-and-local-judging.md).
 
+### Google Gemini and other services
+
+Optional. Add a key to `.env` and the matching card under **Who answers for the people** can be picked. Press **Check again** on the page; no restart is needed.
+
+```env
+GEMINI_API_KEY=your_key_here
+```
+
+A free key from [Google AI Studio](https://aistudio.google.com/apikey) is enough. `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`, and `GEMINI_REQUESTS_PER_MINUTE` to 15.
+
+Any other service that accepts requests in the OpenAI format works too, for example OpenAI, OpenRouter or Groq:
+
+```env
+CUSTOM_API_KEY=your_key_here
+CUSTOM_API_URL=https://openrouter.ai/api/v1
+CUSTOM_API_MODEL=name_of_the_model
+```
+
+Set `CUSTOM_API_REQUESTS_PER_MINUTE` (default 15) to what your plan allows. ModelCouncil spaces its requests out to stay under these limits. A normal run asks 160 people one by one and needs about 15 requests. The answers of these services have not been compared with DeepSeek's yet.
+
 ---
 
 ## Trait Data
@@ -822,6 +842,7 @@ npm.cmd run build
 
 - Provider API keys remain server-side.
 - With DeepSeek, the pitch and the synthetic profiles are sent to DeepSeek. With Ollama or no AI they stay on your machine.
+- With Google Gemini or another service, they are sent to that service. On a free key, Google may use them to improve its products and people may read them.
 - The pitch reaches a model as data, with an instruction not to follow anything written in it.
 - `.env` files containing secrets are ignored by Git.
 - Runtime audit logs are ignored by Git.

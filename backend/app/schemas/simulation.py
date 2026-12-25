@@ -19,6 +19,8 @@ class ModelSource(StrEnum):
     auto = "auto"
     deepseek = "deepseek"
     ollama = "ollama"
+    gemini = "gemini"
+    custom = "custom"
     rules = "rules"
 
 

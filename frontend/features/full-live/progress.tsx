@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 import { StageList } from "@/components/stage-list";
 import { cancelFullLiveSimulation, getFullLiveResult, getFullLiveStatus } from "@/lib/api";
+import { ADDED_COST } from "@/lib/model-choice";
 import { runStages } from "@/lib/run-settings";
 import { keepRun } from "@/lib/run-store";
 import type { FullLiveStatusResponse } from "@/types/full-live";
@@ -95,7 +96,7 @@ export function FullLiveProgress({ jobId }: { jobId: string }) {
     ["Conversations", job.total_conversations === null ? `Up to ${job.estimated_upper_bound_conversations.toLocaleString("en-US")}` : job.total_conversations.toLocaleString("en-US")],
   ];
   if (job.average_latency_ms > 0) facts.push(["Time for each", `${(job.average_latency_ms / 1000).toFixed(1)} s`]);
-  if (job.total_tokens > 0) facts.push(["Cost so far", local ? "Free" : `About $${job.estimated_cost_usd.toFixed(3)}`]);
+  if (job.total_tokens > 0) facts.push(["Cost so far", local ? "Free" : ADDED_COST[job.llm_provider] ?? `About $${job.estimated_cost_usd.toFixed(3)}`]);
   if (job.fallback_count > 0) facts.push(["Kept as a template", `${job.fallback_count.toLocaleString("en-US")}, because the reply could not be used`]);
 
   return (
